@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vakantieplanner</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Startpagina vakantieplanner"><span class="brand-mark">V</span>vakantieplanner</a>
+      <div id="team-header" class="team-header" hidden><span class="team-label">TEAMPLANNER</span><h1 id="team-title"></h1></div>
+      <nav id="account-nav" hidden>
+        <a id="calendar-link" href="/">Teamkalender</a>
+        <a id="profile-link" href="/profile">Mijn profiel</a>
+        <a id="events-link" href="/events">Evenementen</a>
+        <button id="sign-out" class="button button-quiet">Uitloggen</button>
+      </nav>
+      <div id="share-wrap" class="share-wrap" hidden>
+        <label for="share-link">Teamlink</label><input id="share-link" aria-label="Deelbare teamlink" readonly />
+        <button id="copy-link" class="button button-quiet">Kopieer link</button>
+      </div>
+    </header>
+    <main>
+      <p id="error-message" class="error-message" role="alert" hidden></p>
+      <p id="status-message" role="status"></p>
+      <section id="auth" class="panel auth-panel" hidden>
+        <h1 id="auth-title">Inloggen</h1>
+        <p id="invite-description"></p>
+        <form id="auth-form" class="stacked-form">
+          <label for="username">Gebruikersnaam</label><input id="username" autocomplete="username" required maxlength="40" />
+          <label for="password">Wachtwoord</label><input id="password" type="password" autocomplete="current-password" required maxlength="128" />
+          <div id="registration-fields" hidden>
+            <label for="account-email">E-mailadres</label><input id="account-email" type="email" autocomplete="email" />
+            <label for="account-name">Naam</label><input id="account-name" autocomplete="name" maxlength="80" />
+            <p>Gebruik een wachtwoord van minimaal 12 tekens.</p>
+          </div>
+          <button id="auth-submit" class="button button-primary">Inloggen</button>
+        </form>
+        <button id="auth-toggle" class="button button-quiet" type="button">Account aanmaken</button>
+      </section>
+      <section id="welcome" class="panel welcome-panel" hidden>
+        <div><p class="eyebrow">Plan samen je vrije dagen</p><h1>Maak je team aan</h1><div id="team-list"></div></div>
+        <form id="create-team-form" class="create-team-form">
+          <label for="team-name">Teamnaam</label>
+          <div class="inline-form"><input id="team-name" required maxlength="80" /><button class="button button-primary">Team aanmaken</button></div>
+          <p>Alleen uitgenodigde teamleden kunnen deze planner bekijken.</p>
+        </form>
+      </section>
+      <section id="profile-page" class="panel profile-panel" hidden>
+        <h1>Mijn profiel</h1>
+        <form id="profile-form" class="stacked-form">
+          <label for="profile-name">Weergavenaam</label><input id="profile-name" maxlength="80" required />
+          <button class="button button-primary">Profiel opslaan</button>
+        </form>
+        <h2>Mijn werkschema</h2><div id="profile-schedule"></div>
+      </section>
+      <section id="events-page" class="panel events-panel" hidden>
+        <div class="events-toolbar">
+          <h1>Evenementen</h1>
+          <label class="month-picker"><span>Jaar</span><input id="events-year" type="number" min="1" max="9999" required form="event-form" aria-label="Evenementenjaar" /></label>
+        </div>
+        <p>Evenementen gelden als vrije dag voor het hele team. Bestaande vakanties en dagregistraties blijven ongewijzigd. Alle teamleden kunnen evenementen toevoegen en verwijderen.</p>
+        <form id="event-form" class="stacked-form">
+          <label for="event-name">Naam evenement</label><input id="event-name" required maxlength="80" />
+          <label for="event-date">Begindatum evenement</label><input id="event-date" type="date" required />
+          <label for="event-end-date">Einddatum evenement</label><input id="event-end-date" type="date" max="9999-12-31" required />
+          <button id="event-add" class="button button-primary" type="submit">Evenement toevoegen</button>
+        </form>
+        <h2>Evenementen van het jaar</h2>
+        <p id="events-empty">Geen evenementen in dit jaar.</p>
+        <ul id="events-list" aria-label="Evenementen van het jaar"></ul>
+      </section>
+      <section id="planner" hidden>
+        <div class="planner-actions">
+          <details class="panel action-panel">
+            <summary>Mijn vakantie vastleggen</summary>
+            <form id="holiday-form" class="stacked-form">
+              <label for="holiday-start">Begindatum vakantie</label><input id="holiday-start" type="date" required />
+              <label for="holiday-end">Einddatum vakantie</label><input id="holiday-end" type="date" required />
+              <button class="button button-primary">Vakantie vastleggen</button>
+            </form>
+          </details>
+          <details class="panel action-panel">
+            <summary>Teamlid uitnodigen</summary>
+            <form id="invite-form" class="stacked-form">
+              <label for="invite-email">E-mailadres teamlid</label><input id="invite-email" type="email" required />
+              <button class="button button-primary">Uitnodiging versturen</button>
+            </form>
+          </details>
+        </div>
+        <section class="panel calendar-panel" aria-label="Beschikbaarheidskalender van het team">
+          <div class="calendar-toolbar">
+            <h2>Teamkalender</h2>
+            <div class="calendar-controls" role="group" aria-label="Kalendernavigatie boven">
+              <button id="current-weeks" class="button button-quiet" type="button" data-calendar-current>Huidige weken</button>
+              <button id="previous-month" class="button button-quiet" type="button" data-calendar-offset="-1">Vorige maand</button>
+              <label class="month-picker"><span>Maand</span><input id="calendar-month" class="calendar-month-input" type="month" aria-label="Kalendermaand" /></label>
+              <button id="next-month" class="button button-quiet" type="button" data-calendar-offset="1">Volgende maand</button>
+            </div>
+          </div>
+          <div id="calendar" class="calendar" aria-label="Weken van de teamkalender"></div>
+          <div class="calendar-toolbar calendar-toolbar-bottom">
+            <div class="calendar-controls" role="group" aria-label="Kalendernavigatie onder">
+              <button class="button button-quiet" type="button" data-calendar-current>Huidige weken</button>
+              <button class="button button-quiet" type="button" data-calendar-offset="-1">Vorige maand</button>
+              <label class="month-picker"><span>Maand</span><input id="calendar-month-bottom" class="calendar-month-input" type="month" aria-label="Kalendermaand" /></label>
+              <button class="button button-quiet" type="button" data-calendar-offset="1">Volgende maand</button>
+            </div>
+          </div>
+          <div class="calendar-legend">
+            <span><i class="legend-dot legend-team"></i>Vakantie</span><span><i class="legend-dot legend-off"></i>Parttime</span>
+            <span><i class="legend-dot legend-weekend"></i>Weekend</span><span><i class="legend-dot legend-public"></i>Nederlandse feestdag</span>
+            <span><i class="legend-dot legend-public"></i>Evenement (vrije dag)</span>
+            <span><i class="legend-dot legend-leave"></i>Verlof</span><span><i class="legend-dot legend-study"></i>Studie</span>
+          </div>
+        </section>
+      </section>
+    </main>
+    <dialog id="day-editor" aria-labelledby="day-editor-title">
+      <form id="day-form" class="stacked-form">
+        <h2 id="day-editor-title">Dag wijzigen</h2>
+        <p id="day-editor-date"></p>
+        <p>Deze wijziging geldt alleen voor deze datum. Je vaste werkschema blijft ongewijzigd.</p>
+        <p id="day-warning" class="day-warning" hidden></p>
+        <p id="day-error" class="error-message" role="alert" hidden></p>
+        <label for="day-status">Dagindeling</label>
+        <select id="day-status">
+          <option value="schedule">Volgens werkschema en vakanties</option>
+          <option value="working">Werkdag</option>
+          <option value="vacation">Vakantie</option>
+          <option value="leave">Verlof</option>
+          <option value="study">Studie</option>
+          <option value="part-time">Parttime</option>
+        </select>
+        <div id="day-period-field" hidden>
+          <label for="day-period">Dagdeel</label>
+          <select id="day-period">
+            <option value="full">Hele dag</option>
+            <option value="morning">Ochtend</option>
+            <option value="afternoon">Middag</option>
+          </select>
+        </div>
+        <label id="day-confirm-label" class="schedule-toggle" hidden>
+          <input id="day-confirm" type="checkbox" />
+          Ik bevestig dat ik de dag van een ander teamlid wil wijzigen.
+        </label>
+        <div class="day-editor-actions">
+          <button id="day-cancel" class="button button-quiet" type="button">Annuleren</button>
+          <button id="day-save" class="button button-primary" type="submit">Dag opslaan</button>
+        </div>
+      </form>
+    </dialog>
+    <footer>Samen plannen, zorgeloos op vakantie.</footer>
+  </body>
+</html>

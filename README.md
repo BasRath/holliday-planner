@@ -1,2 +1,89 @@
-# holliday-planner
-A simple holliday planner meant for teams that shows when people are or aren't available. It also includes official Dutch hollidays and allows people to set a parttime schedule.
+# Holliday planner
+
+A shared team planner with username/password accounts, personal weekly or biweekly schedules, and Dutch public holidays. Biweekly schedules alternate from the Monday of the week they are enabled.
+
+## Run locally
+
+Requires Node.js 22 or later.
+
+```sh
+npm install
+npm start
+```
+
+Open <http://127.0.0.1:4173>. Register an account and create a team. Members can view the calendar, invite teammates, and edit their own profile, schedule, and holidays. Individual days of another member can be changed only after acknowledging a warning; recurring schedules and holiday ranges remain owner-only. Name and schedule setup lives on **Mijn profiel**, separate from the calendar. All interface labels, workdays, status messages, and user-facing errors are in Dutch.
+
+The default view shows six weeks beginning with the current Monday. Flat, compact week tables with date-range headings sit side by side when space allows. Use the synchronized month pickers or **Vorige maand** and **Volgende maand** buttons above and below the calendar to browse months, including across year boundaries; **Huidige weken** restores the default view from either location. Navigation marks the current page, and controls have visible keyboard focus.
+
+All persistent data now lives in SQLite locally or Turso in production: accounts, teams, members, schedules, holidays, day overrides, events, sessions, and invitations. Passwords are hashed using scrypt; sessions use HttpOnly cookies. Account creation, invitation consumption, and membership creation share one transaction. Calendar changes update individual records instead of rewriting all team data.
+
+The calendar displays Dutch names for public holidays and marks them as `Feestdag` in every member's row, including when they fall on a weekend. Public holidays use amber, part-time days off use purple, and ordinary weekends use gray. A recorded personal holiday keeps its `Vakantie` marking. Employers may apply different rules for days off.
+
+Click a day (or focus it and press Enter) to set `Vakantie`, `Verlof`, `Studie`, `Werkdag`, or `Parttime`. Scheduled and manually entered part-time days both show `Parttime`; working days remain blank, including manually selected `Werkdag` overrides. These overrides apply only to the selected date, including weekends or public holidays, and do not modify the recurring schedule or recorded vacation ranges. Choose `Volgens werkschema en vakanties` to remove the override and restore the original marking. Editing another member's day shows a warning naming that member and requires explicit confirmation before saving. The API also requires this confirmation; cancelling changes nothing.
+
+For `Vakantie`, `Verlof`, and `Studie`, the day editor offers `Hele dag`, `Ochtend`, and `Middag`. A morning absence colors only the left half of the cell; an afternoon absence colors only the right half. The label stays in its usual position. The remaining half has the ordinary weekday or weekend background. Half-day selections are saved per date, including when editing another member after confirmation; existing entries remain full days. Vacation ranges entered through `Mijn vakantie vastleggen` still apply to whole days.
+
+Manage yearly team events on the separate **Evenementen** page. Choose a year and add a name, **Begindatum evenement**, and **Einddatum evenement**. Both boundary dates are included; the end date defaults to the start date for a single-day event and cannot precede it. Existing events remain single days. Events are listed in date order in every year their period overlaps, including cross-year periods; they do not repeat automatically each year. All members of the team can add and remove events. Event names appear in the calendar headers and mark an amber `Evenement` day off for team members, including weekends and recurring part-time days. Public holidays retain their `Feestdag` label. Recorded vacation ranges and explicit day overrides (including working days and half-day absences) always take precedence and are never modified by adding or removing an event.
+
+## SQLite locally
+
+No database server or Docker is required. `npm start` creates `.data/planner.db` and applies the versioned schema automatically. Set `DATABASE_PATH` to choose a different local file. You can copy [.env.example](./.env.example) to `.env`; `npm start` loads it if present. Never commit `.env`, tokens, or database files.
+
+On the first local startup, an empty database imports the existing `.data/teams.json` and `.data/teams.json.accounts.json` together in one transaction. Set `PLANNER_DATA_PATH` to select a different legacy team JSON file; its account file must have the `.accounts.json` suffix. IDs, password hashes, sessions, members, schedules, holidays, events, and day overrides are preserved. The original files are not changed or deleted. An import marker prevents reimporting stale JSON on subsequent starts. Malformed data fails startup and rolls back the import.
+
+After migration, SQLite is authoritative: editing the old JSON files has no effect. Keep them as migration backups. Use a SQLite-aware backup tool, or stop the app before copying the database file.
+
+## Turso in production
+
+Create a **libSQL-compatible Turso database** and an authentication token using Turso's dashboard or CLI. Configure your hosting provider's environment/secret settings:
+
+```text
+NODE_ENV=production
+TURSO_DATABASE_URL=libsql://your-database.turso.io
+TURSO_AUTH_TOKEN=<database authentication token>
+APP_BASE_URL=https://your-planner.example
+```
+
+Run `npm ci` and then `npm start`. The same schema is applied to Turso automatically. Production binds to `0.0.0.0` and respects `PORT`; `HOST` can override the bind address. HTTPS should be provided by your hosting platform.
+
+**Turso never imports local JSON or demo/account data**, even if legacy files or `PLANNER_DATA_PATH` are present. A new production database starts empty; register a new account and create a team there. Do not include `.data` or `.env` in deployment artifacts. Missing Turso credentials or a public HTTPS URL fail startup rather than silently falling back to local storage. Local recovery links are not generated for Turso.
+
+The app uses `@libsql/client` for both SQLite files and remote Turso, without embedded replicas or synchronizing local demo data to the cloud. Configure Turso backups and keep the authentication token in your hosting provider's secret store.
+
+## Email invitations
+
+Any team member can invite new users by email. Configure Resend with environment variables before starting the server:
+
+```sh
+export RESEND_API_KEY='<your Resend API key>'
+export INVITATION_FROM='vakantieplanner@rath-daad.nl'
+export APP_BASE_URL='http://127.0.0.1:4173'
+npm start
+```
+
+Verify the sender domain in Resend. Set `APP_BASE_URL` to an address recipients can reach; localhost links work only on the same computer. Invitations expire after seven days and can be accepted once. Acceptance creates the invited user's account and team membership. Missing configuration and delivery errors are shown explicitly; no fake success or automatic emails to placeholder accounts.
+
+## Existing demo teams
+
+Existing local fake members retain their schedules and holidays. Missing email addresses receive random placeholders ending in `@rath-daad.nl`. They do not receive passwords or outbound emails. After local import, teams without authentication receive a one-time local setup link printed by the server. Follow that link to create an account with access to the team. Already authenticated teams retain their accounts and sessions. Fake members' recurring schedules remain read-only; their individual days can be changed with the same warning and confirmation as other team members.
+
+If you need a new setup link, stop the server, then start it with the team's ID from its URL:
+
+```sh
+PLANNER_SETUP_TEAM='<team ID>' npm start
+```
+
+Treat setup links as private: they grant access to the existing team. This local recovery mechanism requires control of the server environment and is disabled for Turso.
+
+## End-to-end tests
+
+The acceptance scenarios are in [tests/e2e/features](./tests/e2e/features) and run in Chromium with Playwright and Gherkin:
+
+Every scenario and scenario outline contains exactly one `Given`, one `When`, and one `Then`, in that order. Additional `And` steps continue the preceding phase. Checks that need a subsequent action belong in separate scenarios, with the earlier state prepared in `Given`. `npm test` enforces this structure for every feature file. Edit the `.feature` sources, not the ignored `.features-gen` output; the e2e command regenerates the Playwright tests.
+
+```sh
+npm test
+npm run test:e2e
+```
+
+`npm test` verifies local SQLite files, restart persistence, atomic legacy import, independent connections, and production configuration guards using temporary databases. Playwright/Gherkin tests launch isolated planner and mail-stub servers on ports 4174 and 4176, using `.data/e2e-4174.db` rather than the interactive database. Turso credentials are explicitly disabled for these servers. Tests do not send real email, connect to production, or modify the interactive planner's team data. Set `PLAYWRIGHT_PORT` to change the planner test port; the mail stub uses that port plus two.

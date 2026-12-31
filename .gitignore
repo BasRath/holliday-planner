@@ -1,0 +1,11 @@
+node_modules/
+.data/
+.features-gen/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
