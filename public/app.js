@@ -8,7 +8,9 @@ let currentTeam = null;
 let currentUser = null;
 let rollingWeeks = true;
 let registering = false;
+let allowRegistration = false;
 const invitationToken = new URLSearchParams(location.search).get("invite");
+const passwordResetToken = new URLSearchParams(location.search).get("reset");
 const dayLabels = {
   working: "",
   vacation: "Vakantie",
@@ -34,6 +36,8 @@ function showStatus(message) {
 
 function showAuth() {
   document.querySelector("#auth").hidden = false;
+  document.querySelector("#auth-form").hidden = false;
+  document.querySelector("#forgot-password-form").hidden = true;
   registering = Boolean(invitationToken);
   updateAuthForm();
 }
@@ -42,7 +46,8 @@ function updateAuthForm() {
   document.querySelector("#auth-title").textContent = registering ? "Account aanmaken" : "Inloggen";
   document.querySelector("#auth-submit").textContent = registering ? "Registreren" : "Inloggen";
   document.querySelector("#auth-toggle").textContent = registering ? "Ik heb al een account" : "Account aanmaken";
-  document.querySelector("#auth-toggle").hidden = Boolean(invitationToken);
+  document.querySelector("#auth-toggle").hidden = Boolean(invitationToken) || !allowRegistration;
+  document.querySelector("#forgot-password").hidden = registering || Boolean(invitationToken);
   document.querySelector("#registration-fields").hidden = !registering;
   document.querySelector("#account-name").required = registering;
   document.querySelector("#account-email").required = registering;
@@ -740,8 +745,65 @@ document.querySelector("#day-form").addEventListener("submit", async (event) => 
 });
 
 document.querySelector("#auth-toggle").addEventListener("click", () => {
+  if (!allowRegistration) {
+    showError("Publieke accountregistratie is uitgeschakeld. Gebruik een geldige uitnodiging om een account aan te maken.");
+    return;
+  }
   registering = !registering;
   updateAuthForm();
+});
+document.querySelector("#forgot-password").addEventListener("click", () => {
+  clearError();
+  showStatus("");
+  document.querySelector("#auth-title").textContent = "Wachtwoord vergeten";
+  for (const id of ["auth-form", "auth-toggle", "forgot-password"]) document.querySelector(`#${id}`).hidden = true;
+  document.querySelector("#forgot-password-form").hidden = false;
+  document.querySelector("#reset-email").focus();
+});
+document.querySelector("#forgot-password-back").addEventListener("click", () => {
+  clearError();
+  showStatus("");
+  showAuth();
+});
+document.querySelector("#forgot-password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearError();
+  showStatus("");
+  const button = document.querySelector("#send-reset-link");
+  button.disabled = true;
+  try {
+    const result = await api("/api/forgot-password", { method: "POST",
+      body: JSON.stringify({ email: document.querySelector("#reset-email").value }) });
+    showStatus(result.message);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#password-reset-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearError();
+  const password = document.querySelector("#new-password").value;
+  if (password !== document.querySelector("#confirm-new-password").value) {
+    showError("De wachtwoorden komen niet overeen.");
+    return;
+  }
+  const button = document.querySelector("#save-new-password");
+  button.disabled = true;
+  try {
+    await api("/api/password-reset", { method: "POST", body: JSON.stringify({ token: passwordResetToken, password }) });
+    window.history.replaceState({}, "", "/");
+    document.querySelector("#new-password").value = "";
+    document.querySelector("#confirm-new-password").value = "";
+    document.querySelector("#password-reset").hidden = true;
+    showAuth();
+    showStatus("Je wachtwoord is gewijzigd. Log in met je nieuwe wachtwoord.");
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
 });
 document.querySelector("#auth-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -785,7 +847,10 @@ async function loadAccount() {
 }
 
 async function initialize() {
-  if (invitationToken) {
+  ({ allowRegistration } = await api("/api/config"));
+  if (passwordResetToken) {
+    document.querySelector("#password-reset").hidden = false;
+  } else if (invitationToken) {
     const invitation = await api(`/api/invitation?token=${encodeURIComponent(invitationToken)}`);
     showAuth();
     document.querySelector("#invite-description").textContent = `Word lid van ${invitation.teamName}`;

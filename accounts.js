@@ -27,6 +27,17 @@ export function emailAddress(value) {
 
 const tokenHash = (token) => createHash("sha256").update(token).digest("hex");
 
+function validatePassword(password) {
+  if (typeof password !== "string" || password.length < 12 || password.length > 128) {
+    throw new HttpError("Het wachtwoord moet tussen 12 en 128 tekens bevatten.");
+  }
+}
+
+async function hashPassword(password) {
+  const salt = randomBytes(16).toString("hex");
+  return { salt, hash: (await scrypt(password, salt, 64)).toString("hex") };
+}
+
 export function createAccounts(database, baseURL) {
   const userColumns = "id, username, email, name, salt, password_hash AS passwordHash";
   function publicUser(user) {
@@ -42,11 +53,12 @@ export function createAccounts(database, baseURL) {
   }
   async function setSession(response, user) {
     const token = randomBytes(32).toString("hex");
-    await database.batch([
+    const results = await database.batch([
       { sql: "DELETE FROM sessions WHERE expires <= ?", args: [Date.now()] },
-      { sql: "INSERT INTO sessions(hash, user_id, expires) VALUES (?, ?, ?)",
-        args: [tokenHash(token), user.id, Date.now() + 7 * 86_400_000] },
+      { sql: "INSERT INTO sessions(hash, user_id, expires) SELECT ?, id, ? FROM users WHERE id = ? AND password_hash = ?",
+        args: [tokenHash(token), Date.now() + 7 * 86_400_000, user.id, user.passwordHash] },
     ]);
+    if (!results[1].rowsAffected) throw new HttpError("Je inloggegevens zijn gewijzigd. Log opnieuw in.", 401);
     response.setHeader("set-cookie",
       `planner_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${baseURL.startsWith("https:") ? "; Secure" : ""}`);
   }
@@ -69,15 +81,12 @@ export function createAccounts(database, baseURL) {
     if (!/^[a-z0-9_.-]+$/.test(username)) throw new HttpError("Gebruik letters, cijfers, punten, onderstrepingstekens of koppeltekens voor je gebruikersnaam.");
     const email = invitation ? invitation.email : emailAddress(body.email);
     const name = text(body.name, "Naam");
-    if (typeof body.password !== "string" || body.password.length < 12 || body.password.length > 128) {
-      throw new HttpError("Het wachtwoord moet tussen 12 en 128 tekens bevatten.");
-    }
+    validatePassword(body.password);
     const duplicate = await database.execute("SELECT id FROM users WHERE username = ? OR email = ?", [username, email]);
     if (duplicate.rows.length) {
       throw new HttpError("De gebruikersnaam of het e-mailadres is al geregistreerd.", 409);
     }
-    const salt = randomBytes(16).toString("hex");
-    const hash = (await scrypt(body.password, salt, 64)).toString("hex");
+    const { salt, hash } = await hashPassword(body.password);
     const user = { id: randomUUID(), username, email, name, salt, passwordHash: hash };
     return database.transaction(async (transaction) => {
       const execute = (sql, args = []) => transaction.execute({ sql, args });
@@ -116,11 +125,7 @@ export function createAccounts(database, baseURL) {
     if (token) await database.execute("DELETE FROM sessions WHERE hash = ?", [tokenHash(token)]);
     response.setHeader("set-cookie", "planner_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
   }
-  async function sendInvitation(team, email) {
-    if (!process.env.RESEND_API_KEY) throw new HttpError("Uitnodigingen per e-mail zijn niet ingesteld. Stel RESEND_API_KEY in op de server.", 503);
-    const { invitation, link } = newInvitation(team.id, email);
-    await database.execute("INSERT INTO invitations(hash, team_id, email, expires, used) VALUES (?, ?, ?, ?, 0)",
-      [invitation.hash, invitation.teamId, invitation.email, invitation.expires]);
+  async function sendEmail(email, subject, message, failureMessage) {
     let response;
     try {
       response = await fetch(`${process.env.RESEND_API_URL ?? "https://api.resend.com"}/emails`, {
@@ -129,21 +134,90 @@ export function createAccounts(database, baseURL) {
         body: JSON.stringify({
           from: process.env.INVITATION_FROM ?? "vakantieplanner@rath-daad.nl",
           to: [email],
-          subject: "Uitnodiging voor de vakantieplanner",
-          text: `Je bent uitgenodigd voor ${team.name}.\nMaak je account aan: ${link}\nDeze link verloopt na zeven dagen.`,
+          subject,
+          text: message,
         }),
         signal: AbortSignal.timeout(15_000),
       });
     } catch (error) {
-      console.error("Invitation email request failed:", error.message);
-      await database.execute("DELETE FROM invitations WHERE hash = ?", [invitation.hash]);
-      throw new HttpError("De uitnodiging kon niet per e-mail worden verstuurd. Probeer het opnieuw.", 502);
+      console.error("Email request failed:", error.message);
+      throw new HttpError(failureMessage, 502);
     }
     if (!response.ok) {
-      console.error("Invitation email service returned HTTP", response.status);
-      await database.execute("DELETE FROM invitations WHERE hash = ?", [invitation.hash]);
-      throw new HttpError("De uitnodiging kon niet per e-mail worden verstuurd. Probeer het opnieuw.", 502);
+      console.error("Email service returned HTTP", response.status);
+      throw new HttpError(failureMessage, 502);
     }
+  }
+  async function sendInvitation(team, email) {
+    if (!process.env.RESEND_API_KEY) throw new HttpError("Uitnodigingen per e-mail zijn niet ingesteld. Stel RESEND_API_KEY in op de server.", 503);
+    const { invitation, link } = newInvitation(team.id, email);
+    await database.execute("INSERT INTO invitations(hash, team_id, email, expires, used) VALUES (?, ?, ?, ?, 0)",
+      [invitation.hash, invitation.teamId, invitation.email, invitation.expires]);
+    try {
+      await sendEmail(email, "Uitnodiging voor de vakantieplanner",
+        `Je bent uitgenodigd voor ${team.name}.\nMaak je account aan: ${link}\nDeze link verloopt na zeven dagen.`,
+        "De uitnodiging kon niet per e-mail worden verstuurd. Probeer het opnieuw.");
+    } catch (error) {
+      await database.execute("DELETE FROM invitations WHERE hash = ?", [invitation.hash]);
+      throw error;
+    }
+  }
+  const recoveryAttempts = new Map();
+  async function requestPasswordReset(body, address) {
+    const email = emailAddress(body.email);
+    const now = Date.now();
+    for (const [key, attempt] of recoveryAttempts) {
+      if (attempt.until <= now) recoveryAttempts.delete(key);
+    }
+    const limits = [[`address:${address}`, 20], [`email:${email}`, 3]];
+    for (const [key, limit] of limits) {
+      if ((recoveryAttempts.get(key)?.count ?? 0) >= limit) {
+        throw new HttpError("Te veel herstelverzoeken. Probeer het over 15 minuten opnieuw.", 429);
+      }
+    }
+    for (const [key] of limits) {
+      const attempt = recoveryAttempts.get(key);
+      recoveryAttempts.set(key, { count: (attempt?.count ?? 0) + 1, until: attempt?.until ?? now + 900_000 });
+    }
+    if (!process.env.RESEND_API_KEY) throw new HttpError("Wachtwoordherstel per e-mail is niet ingesteld. Stel RESEND_API_KEY in op de server.", 503);
+    const user = (await database.execute("SELECT id, username FROM users WHERE email = ?", [email])).rows[0];
+    // The public response must not reveal whether an email address has an account.
+    if (!user) return;
+    const token = randomBytes(32).toString("hex");
+    const hash = tokenHash(token);
+    await database.batch([
+      { sql: "DELETE FROM password_resets WHERE expires <= ?", args: [now] },
+      { sql: "INSERT INTO password_resets(hash, user_id, expires) VALUES (?, ?, ?)", args: [hash, user.id, now + 30 * 60_000] },
+    ]);
+    try {
+      await sendEmail(email, "Herstel je wachtwoord",
+        `Gebruikersnaam: ${user.username}\nKies een nieuw wachtwoord: ${baseURL}/?reset=${token}\nDeze link verloopt na 30 minuten en kan eenmaal worden gebruikt.\nHeb je dit niet aangevraagd? Dan kun je deze e-mail negeren.`,
+        "De herstellink kon niet per e-mail worden verstuurd. Probeer het opnieuw.");
+    } catch (error) {
+      await database.execute("DELETE FROM password_resets WHERE hash = ?", [hash]);
+      throw error;
+    }
+  }
+  async function passwordResetFor(token, execute = database.execute) {
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      throw new HttpError("Deze herstellink is ongeldig, verlopen of al gebruikt.", 410);
+    }
+    const reset = (await execute("SELECT user_id AS userId FROM password_resets WHERE hash = ? AND expires > ?",
+      [tokenHash(token), Date.now()])).rows[0];
+    if (!reset) throw new HttpError("Deze herstellink is ongeldig, verlopen of al gebruikt.", 410);
+    return reset;
+  }
+  async function resetPassword(body) {
+    validatePassword(body.password);
+    await passwordResetFor(body.token);
+    const { salt, hash } = await hashPassword(body.password);
+    await database.transaction(async (transaction) => {
+      const execute = (sql, args = []) => transaction.execute({ sql, args });
+      const reset = await passwordResetFor(body.token, execute);
+      await execute("UPDATE users SET salt = ?, password_hash = ? WHERE id = ?", [salt, hash, reset.userId]);
+      await execute("DELETE FROM sessions WHERE user_id = ?", [reset.userId]);
+      await execute("DELETE FROM password_resets WHERE user_id = ?", [reset.userId]);
+    });
   }
   async function bootstrap(team) {
     const { invitation, link } = newInvitation(team.id, `${randomBytes(6).toString("hex")}@rath-daad.nl`);
@@ -161,5 +235,6 @@ export function createAccounts(database, baseURL) {
       { sql: "UPDATE members SET name = ? WHERE id = ? AND user_id = ?", args: [validName, memberId, user.id] },
     ]);
   }
-  return { publicUser, sessionUser, setSession, invitationFor, register, login, logout, sendInvitation, bootstrap, updateName };
+  return { publicUser, sessionUser, setSession, invitationFor, register, login, logout, sendInvitation, bootstrap, updateName,
+    requestPasswordReset, resetPassword };
 }

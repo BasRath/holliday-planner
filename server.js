@@ -1,13 +1,15 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAccounts, HttpError, emailAddress } from "./accounts.js";
 import { createDatabase, newMember, memberInsert } from "./database.js";
+import { loadEnvironment, registrationSettings } from "./configuration.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
-if (process.env.NODE_ENV !== "test" && existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
+loadEnvironment();
+const registration = registrationSettings();
 const port = Number(process.env.PORT ?? 4173);
 const baseURL = process.env.APP_BASE_URL ?? `http://127.0.0.1:${port}`;
 if (process.env.NODE_ENV === "production" && (!process.env.APP_BASE_URL || !baseURL.startsWith("https://"))) {
@@ -109,8 +111,26 @@ async function handleApi(request, response, url) {
     sendJson(response, 200, { email: invitation.email, teamName: (await database.getTeam(invitation.teamId))?.name });
     return;
   }
+  if (request.method === "GET" && url.pathname === "/api/config") {
+    sendJson(response, 200, { allowRegistration: registration.allowRegistration });
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/forgot-password") {
+    await accounts.requestPasswordReset(await readJson(request), request.socket.remoteAddress);
+    sendJson(response, 200, { message: "Als dit e-mailadres bij een account hoort, ontvang je een e-mail met een herstellink." });
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/password-reset") {
+    await accounts.resetPassword(await readJson(request));
+    sendJson(response, 200, {});
+    return;
+  }
   if (request.method === "POST" && url.pathname === "/api/register") {
-    const { user, invitation } = await accounts.register(await readJson(request));
+    const body = await readJson(request);
+    if (!registration.allowRegistration && !body.invite) {
+      throw new HttpError("Publieke accountregistratie is uitgeschakeld. Gebruik een geldige uitnodiging om een account aan te maken.", 403);
+    }
+    const { user, invitation } = await accounts.register(body);
     await accounts.setSession(response, user);
     sendJson(response, 201, { user: accounts.publicUser(user), teamId: invitation?.teamId });
     return;

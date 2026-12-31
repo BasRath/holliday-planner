@@ -851,7 +851,7 @@ Then("login and registration are presented in Dutch", async ({ page }) => {
   await expect(page.getByLabel("E-mailadres", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Naam", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Registreren", exact: true })).toBeVisible();
-  await expect(page.getByText("Gebruik een wachtwoord van minimaal 12 tekens.")).toBeVisible();
+  await expect(page.locator("#registration-fields").getByText("Gebruik een wachtwoord van minimaal 12 tekens.")).toBeVisible();
 });
 
 Then("calendar navigation and actions are presented in Dutch", async ({ page }) => {
@@ -887,7 +887,7 @@ Then("profile setup and workdays are presented in Dutch", async ({ page }) => {
 When("the connection fails while signing in", async ({ page }) => {
   await page.route("**/api/login", (route) => route.abort("connectionrefused"));
   await page.getByLabel("Gebruikersnaam").fill("test");
-  await page.getByLabel("Wachtwoord").fill("test-wachtwoord");
+  await page.getByLabel("Wachtwoord", { exact: true }).fill("test-wachtwoord");
   await page.getByRole("button", { name: "Inloggen", exact: true }).click();
 });
 

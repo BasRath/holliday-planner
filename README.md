@@ -46,9 +46,30 @@ APP_BASE_URL=https://your-planner.example
 
 Run `npm ci` and then `npm start`. The same schema is applied to Turso automatically. Production binds to `0.0.0.0` and respects `PORT`; `HOST` can override the bind address. HTTPS should be provided by your hosting platform.
 
-**Turso never imports local JSON or demo/account data**, even if legacy files or `PLANNER_DATA_PATH` are present. A new production database starts empty; register a new account and create a team there. Do not include `.data` or `.env` in deployment artifacts. Missing Turso credentials or a public HTTPS URL fail startup rather than silently falling back to local storage. Local recovery links are not generated for Turso.
+**Turso never imports local JSON or demo/account data**, even if legacy files or `PLANNER_DATA_PATH` are present. A new production database starts empty; register a new account, or provision one using the CLI below when public registration is disabled, and create a team there. Do not include `.data` or `.env` in deployment artifacts. Missing Turso credentials or a public HTTPS URL fail startup rather than silently falling back to local storage. Local recovery links are not generated for Turso.
 
 The app uses `@libsql/client` for both SQLite files and remote Turso, without embedded replicas or synchronizing local demo data to the cloud. Configure Turso backups and keep the authentication token in your hosting provider's secret store.
+
+## Account registration and CLI provisioning
+
+Public signup is enabled by default. To hide **Account aanmaken** and reject direct public registration requests, configure:
+
+```text
+ALLOW_REGISTRATION=false
+BOOTSTRAP_EMAIL=owner@example.com
+```
+
+Restart the server after changing these settings. `ALLOW_REGISTRATION` accepts only `true` or `false`. Disabling it requires a valid `BOOTSTRAP_EMAIL`; missing or invalid configuration fails startup. This email identifies the account to provision, is not sent email automatically, and is not exposed in the public application configuration. Existing accounts can still sign in. Valid email invitations can still create accounts and team memberships; invalid, expired, or used invitations remain rejected.
+
+With `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `BOOTSTRAP_EMAIL` configured in the environment or the repository's `.env`, run:
+
+```sh
+npm run create-user -- --username sam --name "Sam"
+```
+
+Run this in an interactive terminal on a machine with access to Turso. The command prints the target database hostname and asks for the password twice without displaying it. Passwords must contain 12 to 128 characters; do not put passwords in command arguments, environment variables, or shell history. `--name` is optional and defaults to the username. `npm run create-user -- --help` shows usage.
+
+The CLI is **Turso-only**: it refuses local SQLite and missing remote credentials rather than falling back to a local file. It creates a new account using `BOOTSTRAP_EMAIL` and the same validation, scrypt hashing, and transactional writes as ordinary registration. It does not reset existing accounts or overwrite their passwords; duplicate usernames or emails fail explicitly. After creation, sign in normally and create a team. The CLI never imports local JSON into Turso.
 
 ## Email invitations
 
@@ -62,6 +83,14 @@ npm start
 ```
 
 Verify the sender domain in Resend. Set `APP_BASE_URL` to an address recipients can reach; localhost links work only on the same computer. Invitations expire after seven days and can be accepted once. Acceptance creates the invited user's account and team membership. Missing configuration and delivery errors are shown explicitly; no fake success or automatic emails to placeholder accounts.
+
+## Forgotten passwords
+
+Choose **Wachtwoord vergeten?** on the sign-in form and enter the email address of your account. Password recovery uses the same Resend configuration and sender as invitations: set `RESEND_API_KEY`, optionally `INVITATION_FROM`, and a reachable `APP_BASE_URL`. The email includes your username and a link to choose and confirm a new password. Existing passwords cannot be retrieved or resent because only scrypt hashes are stored. Password recovery remains available when `ALLOW_REGISTRATION=false`, including for accounts created through the CLI.
+
+Reset links expire after **30 minutes** and can be used only once. Only their hashes are stored in SQLite/Turso; the schema upgrades automatically. A successful reset changes the password and revokes all existing sessions and outstanding reset links in one transaction. You must then sign in with the new password. Invalid, expired, or used links and mismatched passwords show Dutch errors; invalid passwords do not consume a valid link. Reset forms can be reloaded before submitting; the token is removed from the URL after success, and the page does not send referrers.
+
+Requests return the same confirmation for registered and unknown addresses to avoid disclosing account existence. No email is sent to unknown addresses. Delivery/configuration failures are reported explicitly and unsuccessful delivery leaves no usable link. Requests are limited to three per email address and twenty per client address per 15 minutes, per server process. Passwords are never included in emails.
 
 ## Existing demo teams
 
@@ -86,4 +115,8 @@ npm test
 npm run test:e2e
 ```
 
-`npm test` verifies local SQLite files, restart persistence, atomic legacy import, independent connections, and production configuration guards using temporary databases. Playwright/Gherkin tests launch isolated planner and mail-stub servers on ports 4174 and 4176, using `.data/e2e-4174.db` rather than the interactive database. Turso credentials are explicitly disabled for these servers. Tests do not send real email, connect to production, or modify the interactive planner's team data. Set `PLAYWRIGHT_PORT` to change the planner test port; the mail stub uses that port plus two.
+`npm test` verifies local SQLite files, restart persistence, atomic legacy import, independent connections, production configuration guards, registration settings, and CLI provisioning safeguards. Provisioning tests inject temporary SQLite connections to verify the shared account writes without connecting to Turso. Password-prompt tests verify concealed input and terminal cleanup.
+
+Password-recovery tests cover hashed token persistence, expiry, single-use and concurrent consumption, session revocation (including stale logins), failed delivery, and request limits. Gherkin scenarios exercise email recovery, password changes, invalid/used/expired links, form reloading, mismatched confirmation, delivery errors, non-identifying responses, and recovery with public signup disabled.
+
+Playwright/Gherkin tests launch isolated planner servers on ports 4174 (public signup) and 4175 (closed signup), plus a mail stub on 4176. Both planners use `.data/e2e-4174.db` rather than the interactive database, allowing existing accounts and invitations to be prepared through the open-signup server and exercised through the closed-signup server. Turso credentials are explicitly disabled for these servers. Tests do not send real email, connect to production, or modify the interactive planner's team data. Set `PLAYWRIGHT_PORT` to change the base port; the closed-signup server uses that port plus one and the mail stub uses that port plus two.

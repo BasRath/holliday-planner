@@ -7,7 +7,7 @@ createServer(async (request, response) => {
     let data = "";
     for await (const chunk of request) data += chunk;
     const message = JSON.parse(data);
-    if (message.to.includes("fail@example.test")) {
+    if (message.to.some((email) => email === "fail@example.test" || email.startsWith("fail-") && email.endsWith("@example.test"))) {
       response.writeHead(503);
       response.end(JSON.stringify({ error: "Test delivery failure" }));
       return;

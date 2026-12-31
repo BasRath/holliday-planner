@@ -118,6 +118,17 @@ export async function createDatabase(env = process.env) {
     if (!applied.rows.length) {
       await database.batch([...schema, "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)"]);
     }
+    const passwordResetMigration = await database.execute("SELECT version FROM schema_migrations WHERE version = 2");
+    if (!passwordResetMigration.rows.length) {
+      await database.batch([
+        `CREATE TABLE IF NOT EXISTS password_resets (
+          hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL
+        )`,
+        "CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id)",
+        "CREATE INDEX IF NOT EXISTS password_resets_expires ON password_resets(expires)",
+        "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2)",
+      ]);
+    }
     if (settings.local) await importLegacy(database, resolve(env.PLANNER_DATA_PATH ?? ".data/teams.json"));
   } catch (error) {
     database.close();

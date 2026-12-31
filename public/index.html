@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
     <title>Vakantieplanner</title>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/app.js" type="module"></script>
@@ -38,7 +39,27 @@
           </div>
           <button id="auth-submit" class="button button-primary">Inloggen</button>
         </form>
-        <button id="auth-toggle" class="button button-quiet" type="button">Account aanmaken</button>
+        <button id="auth-toggle" class="button button-quiet" type="button" hidden>Account aanmaken</button>
+        <button id="forgot-password" class="button button-quiet" type="button" hidden>Wachtwoord vergeten?</button>
+        <form id="forgot-password-form" class="stacked-form" hidden>
+          <p>Vul het e-mailadres van je account in. Je ontvangt een link om een nieuw wachtwoord te kiezen.</p>
+          <label for="reset-email">E-mailadres voor wachtwoordherstel</label>
+          <input id="reset-email" type="email" autocomplete="email" required maxlength="254" />
+          <button id="send-reset-link" class="button button-primary" type="submit">Herstellink versturen</button>
+          <button id="forgot-password-back" class="button button-quiet" type="button">Terug naar inloggen</button>
+        </form>
+      </section>
+      <section id="password-reset" class="panel auth-panel" hidden>
+        <h1>Wachtwoord herstellen</h1>
+        <form id="password-reset-form" class="stacked-form">
+          <label for="new-password">Nieuw wachtwoord</label>
+          <input id="new-password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" />
+          <label for="confirm-new-password">Bevestig nieuw wachtwoord</label>
+          <input id="confirm-new-password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" />
+          <p>Gebruik een wachtwoord van minimaal 12 tekens.</p>
+          <button id="save-new-password" class="button button-primary" type="submit">Wachtwoord wijzigen</button>
+        </form>
+        <a href="/" class="button button-quiet">Terug naar inloggen</a>
       </section>
       <section id="welcome" class="panel welcome-panel" hidden>
         <div><p class="eyebrow">Plan samen je vrije dagen</p><h1>Maak je team aan</h1><div id="team-list"></div></div>
