@@ -122,7 +122,6 @@ async function setTeam(team) {
   document.querySelector("#profile-page").hidden = !profilePage;
   document.querySelector("#events-page").hidden = !eventsPage;
   document.querySelector("#team-header").hidden = false;
-  document.querySelector("#share-wrap").hidden = false;
   document.querySelector("#team-title").textContent = team.name;
   const switcher = document.querySelector("#team-switch");
   switcher.replaceChildren(...currentTeams.map((item) => new Option(item.name, item.id)));
@@ -134,7 +133,6 @@ async function setTeam(team) {
   url.searchParams.delete("calendarView");
   url.searchParams.delete("calendarMonth");
   window.history.replaceState({}, "", url);
-  document.querySelector("#share-link").value = `${location.origin}/?team=${team.id}`;
   for (const [id, path] of [["calendar-link", "/"], ["profile-link", "/profile"], ["events-link", "/events"]]) {
     const link = document.querySelector(`#${id}`);
     link.href = `${path}?team=${team.id}`;
@@ -836,15 +834,6 @@ for (const button of document.querySelectorAll("[data-calendar-current]")) {
     renderCalendar();
   });
 }
-document.querySelector("#copy-link").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(document.querySelector("#share-link").value);
-    document.querySelector("#copy-link").textContent = t("Gekopieerd");
-  } catch (error) {
-    showError(t("De teamlink kon niet worden gekopieerd. Selecteer de link en kopieer deze handmatig."));
-  }
-});
-
 document.querySelector("#profile-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();

@@ -54,20 +54,34 @@ Then("the planner shows the {string} team", async ({ page }, name) => {
   await expect(page.getByRole("heading", { name })).toBeVisible();
 });
 
-Then("the planner provides a shareable team link", async ({ page }) => {
-  await expect(page.getByLabel("Deelbare teamlink")).toHaveValue(/team=/);
+Then("the address bar identifies the current team", async ({ page }) => {
+  const me = await (await page.request.get("/api/me")).json();
+  const team = me.teams.find((item) => item.name === "Product");
+  expect(team).toBeDefined();
+  expect(new URL(page.url()).searchParams.get("team")).toBe(team.id);
 });
 
 let sharedContext;
 let sharedPage;
 
-When("I open the team link in another browser", async ({ browser, page }) => {
+When("I open the current team address in another browser", async ({ browser, page }) => {
   sharedContext = await browser.newContext({ locale: "nl-NL" });
   sharedPage = await sharedContext.newPage();
-  await sharedPage.goto(await page.getByLabel("Deelbare teamlink").inputValue());
+  await sharedPage.goto(page.url());
   await sharedPage.getByLabel("Gebruikersnaam", { exact: true }).fill(account.username);
   await sharedPage.getByLabel("Wachtwoord", { exact: true }).fill(account.password);
   await sharedPage.getByRole("button", { name: "Inloggen", exact: true }).click();
+});
+
+When("I open the {string} page from the team calendar", async ({ page }, name) => {
+  const links = { profile: "Mijn profiel", events: "Evenementen" };
+  if (name !== "calendar") await page.getByRole("link", { name: links[name], exact: true }).click();
+});
+
+Then("the header has no copy-link controls", async ({ page }) => {
+  await expect(page.locator("#share-wrap")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Kopieer link", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Deelbare teamlink", { exact: true })).toHaveCount(0);
 });
 
 Then(
@@ -860,8 +874,6 @@ Then("calendar navigation and actions are presented in Dutch", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Teamkalender", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Huidige weken", exact: true }).first()).toBeVisible();
   await expect(page.getByLabel("Kalendermaand").first()).toBeVisible();
-  await expect(page.getByLabel("Deelbare teamlink")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Kopieer link", exact: true })).toBeVisible();
   await page.getByText("Mijn vakantie vastleggen", { exact: true }).click();
   await expect(page.getByLabel("Begindatum vakantie")).toBeVisible();
   await expect(page.getByRole("button", { name: "Vakantie vastleggen", exact: true })).toBeVisible();

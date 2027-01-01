@@ -1,16 +1,28 @@
 Feature: Shared team holiday planner
   Teams use a shared calendar to coordinate availability, work schedules, and Dutch public holidays.
 
-  Scenario: Create a team and share its planner
+  Scenario: Create a team with a direct calendar address
     Given I open the holiday planner
     When I create a team named "Product"
     Then the planner shows the "Product" team
-    And the planner provides a shareable team link
+    And the address bar identifies the current team
 
-  Scenario: Open the shared planner from another browser
+  Scenario: Open the planner's address from another browser
     Given the "Product" team has a member named "Alex"
-    When I open the team link in another browser
+    When I open the current team address in another browser
     Then the other browser shows the "Product" team and "Alex"
+
+  Scenario Outline: Omit copy-link controls from team pages
+    Given the "Product" team has a member named "Sam"
+    When I open the "<page>" page from the team calendar
+    Then the header has no copy-link controls
+    And the address bar identifies the current team
+
+    Examples:
+      | page     |
+      | calendar |
+      | profile  |
+      | events   |
 
   Scenario: Record a team member's holiday
     Given the "Product" team has a member named "Alex"
