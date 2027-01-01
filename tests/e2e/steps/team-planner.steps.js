@@ -62,7 +62,7 @@ let sharedContext;
 let sharedPage;
 
 When("I open the team link in another browser", async ({ browser, page }) => {
-  sharedContext = await browser.newContext();
+  sharedContext = await browser.newContext({ locale: "nl-NL" });
   sharedPage = await sharedContext.newPage();
   await sharedPage.goto(await page.getByLabel("Deelbare teamlink").inputValue());
   await sharedPage.getByLabel("Gebruikersnaam", { exact: true }).fill(account.username);
@@ -624,7 +624,7 @@ async function prepareInvitation(page, request, baseURL) {
 }
 
 async function acceptInvitation(browser) {
-  invitedContext = await browser.newContext();
+  invitedContext = await browser.newContext({ locale: "nl-NL" });
   invitedPage = await invitedContext.newPage();
   await registerAccount(invitedPage, "Taylor", invitationLink);
 }
@@ -661,7 +661,7 @@ When("I save two different calendar dates concurrently", async ({ page }) => {
 
 let concurrentRegistrations;
 When("two accounts accept the same invitation concurrently", async ({ browser, page }) => {
-  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  const contexts = await Promise.all([browser.newContext({ locale: "nl-NL" }), browser.newContext({ locale: "nl-NL" })]);
   try {
     const candidates = [0, 1].map((index) => ({ username: `u-${randomUUID()}`, password: "A-test-password-2026!",
       name: `Taylor ${index}`, invite: new URL(invitationLink).searchParams.get("invite") }));
@@ -803,7 +803,7 @@ Then("member cells are at most 30 pixels tall", async ({ page }) => {
 let deniedStatus;
 When("another account requests this team's data", async ({ page, browser }) => {
   const url = `/api/teams/${new URL(page.url()).searchParams.get("team")}`;
-  invitedContext = await browser.newContext();
+  invitedContext = await browser.newContext({ locale: "nl-NL" });
   invitedPage = await invitedContext.newPage();
   await registerAccount(invitedPage, "Outsider");
   deniedStatus = (await invitedPage.request.get(url)).status();
@@ -931,6 +931,8 @@ Then("the profile form can be focused with the keyboard", async ({ page }) => {
     if (await nameInput.evaluate((element) => element === document.activeElement)) break;
   }
   await expect(nameInput).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "Taal", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   const saveButton = page.getByRole("button", { name: "Profiel opslaan", exact: true });
   await expect(saveButton).toBeFocused();

@@ -17,6 +17,7 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
+    locale: "nl-NL",
   },
   webServer: [{
     command: "node tests/e2e/mail-server.js",

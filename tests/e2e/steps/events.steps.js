@@ -126,7 +126,7 @@ Then("non-members cannot add or remove team events", async ({ browser, page, req
   const addition = { name: "Ongeoorloofd", date: "2026-06-11" };
   expect((await request.post(`${eventTeamPath}/events`, { data: addition })).status()).toBe(401);
   expect((await request.delete(`${eventTeamPath}/events/${event.id}`, { data: {} })).status()).toBe(401);
-  const context = await browser.newContext();
+  const context = await browser.newContext({ locale: "nl-NL" });
   try {
     const outsider = await context.request.post(new URL("/api/register", page.url()).href, {
       data: { username: `o-${randomUUID()}`, password: "A-test-password-2026!",

@@ -73,6 +73,12 @@
         <h1>Mijn profiel</h1>
         <form id="profile-form" class="stacked-form">
           <label for="profile-name">Weergavenaam</label><input id="profile-name" maxlength="80" required />
+          <label for="profile-language">Taal</label>
+          <select id="profile-language">
+            <option value="auto">Browsertaal</option>
+            <option value="nl">Nederlands</option>
+            <option value="en">English</option>
+          </select>
           <button class="button button-primary">Profiel opslaan</button>
         </form>
         <h2>Mijn werkschema</h2><div id="profile-schedule"></div>

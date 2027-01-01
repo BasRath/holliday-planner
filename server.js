@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createAccounts, HttpError, emailAddress } from "./accounts.js";
 import { createDatabase, newMember, memberInsert } from "./database.js";
 import { loadEnvironment, registrationSettings } from "./configuration.js";
+import { browserLanguage, translateError } from "./public/i18n.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 loadEnvironment();
@@ -32,6 +33,8 @@ function requestError(message) {
 }
 
 function sendJson(response, status, body) {
+  if (body.error) body = { ...body, error: translateError(body.error, response.language) };
+  if (body.message) body = { ...body, message: translateError(body.message, response.language) };
   response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   response.end(JSON.stringify(body));
 }
@@ -147,6 +150,7 @@ async function handleApi(request, response, url) {
     return;
   }
   const user = await accounts.sessionUser(request);
+  if (user?.language) response.language = user.language;
   if (!user) throw new HttpError("Log in om de planner te gebruiken.", 401);
   if (request.method === "GET" && url.pathname === "/api/me") {
     sendJson(response, 200, { user: accounts.publicUser(user), teams: await database.listTeams(user.id) });
@@ -213,9 +217,9 @@ async function handleApi(request, response, url) {
   if (request.method === "PATCH" && parts.length === 4 && parts[3] === "profile") {
     const body = await readJson(request);
     const name = requiredText(body.name, "Naam");
-    await accounts.updateName(user, name, ownMember.id);
+    const language = await accounts.updateName(user, name, ownMember.id, body.language);
     ownMember.name = name;
-    sendJson(response, 200, ownMember);
+    sendJson(response, 200, { ...ownMember, language });
     return;
   }
 
@@ -321,10 +325,12 @@ const publicFiles = new Map([
   ["/profile", ["index.html", "text/html; charset=utf-8"]],
   ["/events", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/i18n.js", ["i18n.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
 ]);
 
 const server = createServer(async (request, response) => {
+  response.language = browserLanguage([request.headers["accept-language"]?.split(",")[0].split(";")[0] ?? "nl"]);
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/api/")) {
     try {

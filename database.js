@@ -129,6 +129,13 @@ export async function createDatabase(env = process.env) {
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2)",
       ]);
     }
+    await database.transaction(async (transaction) => {
+      const applied = await transaction.execute("SELECT version FROM schema_migrations WHERE version = 3");
+      if (!applied.rows.length) {
+        await transaction.execute("ALTER TABLE users ADD COLUMN language TEXT CHECK(language IN ('en', 'nl'))");
+        await transaction.execute("INSERT INTO schema_migrations(version) VALUES (3)");
+      }
+    });
     if (settings.local) await importLegacy(database, resolve(env.PLANNER_DATA_PATH ?? ".data/teams.json"));
   } catch (error) {
     database.close();
