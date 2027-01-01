@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, chmodSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const databaseQueues = new Map();
+
 export function databaseSettings(env = process.env) {
   if (env.TURSO_DATABASE_URL) {
     const url = new URL(env.TURSO_DATABASE_URL);
@@ -79,15 +81,64 @@ export function memberInsert(teamId, member) {
     member.isBiweekly ? 1 : 0, member.scheduleAnchorDate ?? null] };
 }
 
+async function memberCalendar(transaction, memberId) {
+  const member = (await transaction.execute({
+    sql: `SELECT id, user_id AS userId, team_id AS teamId, calendar_scope AS scope,
+      working_days AS workingDays, biweekly_working_days AS biweeklyWorkingDays,
+      is_biweekly AS isBiweekly, schedule_anchor_date AS scheduleAnchorDate
+      FROM members WHERE id = ?`, args: [memberId],
+  })).rows[0];
+  if (!member) throw new Error("Teamlid bestaat niet meer.");
+  if (!member.userId) return null;
+  const existing = (await transaction.execute({
+    sql: "SELECT data FROM personal_calendars WHERE user_id = ? AND scope = ?",
+    args: [member.userId, member.scope],
+  })).rows[0];
+  if (existing) return JSON.parse(existing.data);
+  const holidays = (await transaction.execute({
+    sql: `SELECT id, label, start_date AS startDate, end_date AS endDate FROM holidays WHERE member_id = ? ORDER BY rowid`,
+    args: [member.id],
+  })).rows.map((row) => ({ ...row }));
+  const overrides = (await transaction.execute({
+    sql: "SELECT date, status, period FROM day_overrides WHERE member_id = ?", args: [member.id],
+  })).rows;
+  const data = {
+    workingDays: JSON.parse(member.workingDays), biweeklyWorkingDays: JSON.parse(member.biweeklyWorkingDays),
+    isBiweekly: Boolean(member.isBiweekly), scheduleAnchorDate: member.scheduleAnchorDate,
+    holidays, dayOverrides: Object.fromEntries(overrides.map(({ date, status, period }) =>
+      [date, period === "full" ? status : { status, period }])),
+  };
+  await transaction.execute({
+    sql: "INSERT INTO personal_calendars(user_id, scope, data) VALUES (?, ?, ?)",
+    args: [member.userId, member.scope, JSON.stringify(data)],
+  });
+  return data;
+}
+
+export async function initializeMemberCalendar(transaction, member) {
+  const existing = (await transaction.execute({
+    sql: `SELECT p.scope FROM personal_calendars p JOIN members m ON m.user_id = p.user_id
+      WHERE m.id = ? AND p.scope = 'team:' || m.team_id`,
+    args: [member.id],
+  })).rows[0];
+  if (existing) {
+    await transaction.execute({ sql: "UPDATE members SET calendar_scope = ? WHERE id = ?", args: [existing.scope, member.id] });
+  }
+  await memberCalendar(transaction, member.id);
+}
+
 export async function createDatabase(env = process.env) {
   const settings = databaseSettings(env);
   if (settings.local) mkdirSync(dirname(settings.path), { recursive: true, mode: 0o700 });
   const client = createClient({ url: settings.url, authToken: settings.authToken, concurrency: 1 });
-  let queue = Promise.resolve();
   function serialize(operation) {
+    const queue = databaseQueues.get(settings.url) ?? Promise.resolve();
     const result = queue.then(operation);
-    // A failed operation reaches its caller but must not block later database requests.
-    queue = result.then(() => {}, () => {});
+    const next = result.then(() => {}, () => {});
+    databaseQueues.set(settings.url, next);
+    next.then(() => {
+      if (databaseQueues.get(settings.url) === next) databaseQueues.delete(settings.url);
+    });
     return result;
   }
   const database = {
@@ -137,6 +188,21 @@ export async function createDatabase(env = process.env) {
       }
     });
     if (settings.local) await importLegacy(database, resolve(env.PLANNER_DATA_PATH ?? ".data/teams.json"));
+    await database.transaction(async (transaction) => {
+      const applied = await transaction.execute("SELECT version FROM schema_migrations WHERE version = 4");
+      if (applied.rows.length) return;
+      await transaction.execute(`CREATE TABLE personal_calendars (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        scope TEXT NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
+        PRIMARY KEY(user_id, scope)
+      )`);
+      await transaction.execute("ALTER TABLE members ADD COLUMN calendar_scope TEXT NOT NULL DEFAULT 'shared'");
+      await transaction.execute(`UPDATE members SET calendar_scope = 'team:' || team_id
+        WHERE user_id IS NOT NULL AND (SELECT COUNT(*) FROM members m2 WHERE m2.user_id = members.user_id) > 1`);
+      const members = await transaction.execute("SELECT id FROM members WHERE user_id IS NOT NULL ORDER BY rowid");
+      for (const member of members.rows) await memberCalendar(transaction, member.id);
+      await transaction.execute("INSERT INTO schema_migrations(version) VALUES (4)");
+    });
   } catch (error) {
     database.close();
     throw error;
@@ -152,6 +218,8 @@ export async function createDatabase(env = process.env) {
       { sql: `SELECT d.member_id AS memberId, d.date, d.status, d.period
         FROM day_overrides d JOIN members m ON m.id = d.member_id WHERE m.team_id = ?`, args: [id] },
       { sql: "SELECT id, name, date, end_date AS endDate FROM events WHERE team_id = ? ORDER BY rowid", args: [id] },
+      { sql: `SELECT m.id AS memberId, p.data FROM members m JOIN personal_calendars p
+        ON p.user_id = m.user_id AND p.scope = m.calendar_scope WHERE m.team_id = ?`, args: [id] },
     ], "read");
     const team = results[0].rows[0];
     if (!team) return null;
@@ -164,16 +232,71 @@ export async function createDatabase(env = process.env) {
     for (const { memberId, date, status, period } of results[3].rows) {
       byId.get(memberId).dayOverrides[date] = period === "full" ? status : { status, period };
     }
+    for (const { memberId, data } of results[5].rows) Object.assign(byId.get(memberId), JSON.parse(data));
     return { ...team, authEnabled: Boolean(team.authEnabled), members, events: results[4].rows.map((event) => ({ ...event })) };
   };
   database.listTeams = async (userId) => (await database.execute(
     "SELECT t.id, t.name FROM teams t JOIN members m ON m.team_id = t.id WHERE m.user_id = ? ORDER BY t.rowid", [userId],
   )).rows.map((team) => ({ ...team }));
-  database.setDay = (memberId, date, status, period) => status === "schedule"
-    ? database.execute("DELETE FROM day_overrides WHERE member_id = ? AND date = ?", [memberId, date])
-    : database.execute(`INSERT INTO day_overrides(member_id, date, status, period) VALUES (?, ?, ?, ?)
-      ON CONFLICT(member_id, date) DO UPDATE SET status = excluded.status, period = excluded.period`,
-    [memberId, date, status, period]);
+  database.externalEvents = async (teamId, start, end) => (await database.execute(
+    `SELECT target.id AS memberId, p.data AS calendar, e.date, e.end_date AS endDate
+     FROM members target
+     JOIN members source ON source.user_id = target.user_id AND source.team_id != target.team_id
+     JOIN personal_calendars p ON p.user_id = source.user_id AND p.scope = source.calendar_scope
+     JOIN events e ON e.team_id = source.team_id AND e.date <= ? AND e.end_date >= ?
+     WHERE target.team_id = ?`,
+    [end, start, teamId],
+  )).rows.map((row) => ({ ...row, calendar: JSON.parse(row.calendar) }));
+  database.updateCalendar = (memberId, update) => database.transaction(async (transaction) => {
+    const data = await memberCalendar(transaction, memberId);
+    if (!data) return false;
+    await update(data);
+    await transaction.execute({
+      sql: `UPDATE personal_calendars SET data = ? WHERE (user_id, scope) =
+        (SELECT user_id, calendar_scope FROM members WHERE id = ?)`,
+      args: [JSON.stringify(data), memberId],
+    });
+    return true;
+  });
+  database.setDay = async (memberId, date, status, period) => {
+    const updated = await database.updateCalendar(memberId, (data) => {
+      if (status === "schedule") delete data.dayOverrides[date];
+      else data.dayOverrides[date] = period === "full" ? status : { status, period };
+    });
+    if (!updated) {
+      if (status === "schedule") await database.execute("DELETE FROM day_overrides WHERE member_id = ? AND date = ?", [memberId, date]);
+      else await database.execute(`INSERT INTO day_overrides(member_id, date, status, period) VALUES (?, ?, ?, ?)
+        ON CONFLICT(member_id, date) DO UPDATE SET status = excluded.status, period = excluded.period`,
+      [memberId, date, status, period]);
+    }
+  };
+  database.calendarSettings = async (userId, teamId) => {
+    const row = (await database.execute("SELECT calendar_scope AS scope FROM members WHERE user_id = ? AND team_id = ?",
+      [userId, teamId])).rows[0];
+    return row?.scope === "shared" ? "shared" : "individual";
+  };
+  database.setCalendarSettings = (userId, teamId, mode, baseTeamId) => database.transaction(async (transaction) => {
+    const execute = (sql, args = []) => transaction.execute({ sql, args });
+    const current = (await execute("SELECT id, calendar_scope AS scope FROM members WHERE user_id = ? AND team_id = ?",
+      [userId, teamId])).rows[0];
+    if (!current) return false;
+    const currentData = await memberCalendar(transaction, current.id);
+    if (mode === "individual" && current.scope === "shared") {
+      const scope = `team:${teamId}`;
+      await execute(`INSERT INTO personal_calendars(user_id, scope, data) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, scope) DO UPDATE SET data = excluded.data`, [userId, scope, JSON.stringify(currentData)]);
+      await execute("UPDATE members SET calendar_scope = ? WHERE id = ?", [scope, current.id]);
+    } else if (mode === "shared" && current.scope !== "shared") {
+      const base = (await execute("SELECT id FROM members WHERE user_id = ? AND team_id = ?", [userId, baseTeamId])).rows[0];
+      if (!base) return false;
+      const data = await memberCalendar(transaction, base.id);
+      await execute(`INSERT INTO personal_calendars(user_id, scope, data) VALUES (?, 'shared', ?)
+        ON CONFLICT(user_id, scope) DO UPDATE SET data = excluded.data`, [userId, JSON.stringify(data)]);
+      await execute("UPDATE members SET calendar_scope = 'shared' WHERE id = ?", [current.id]);
+      await execute("DELETE FROM personal_calendars WHERE user_id = ? AND scope = ?", [userId, current.scope]);
+    }
+    return true;
+  });
   return database;
 }
 

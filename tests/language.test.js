@@ -33,19 +33,19 @@ test("account language persists, preserves other profile data and rejects unsupp
       { sql: "INSERT INTO teams(id, name) VALUES (?, ?)", args: ["team", "Product"] },
       memberInsert("team", member),
     ]);
-    await accounts.updateName(user, "Samuel", member.id, "en");
+    await accounts.updateName(user, "Samuel", "en");
     database.close();
     database = await createDatabase(env);
     accounts = createAccounts(database, "https://planner.example");
     const current = await accounts.login(credentials, "test");
     assert.equal(current.language, "en");
     assert.equal(current.name, "Samuel");
-    await accounts.updateName(current, "Samuel", member.id);
-    await assert.rejects(accounts.updateName(current, "Wrong name", member.id, "fr"), (error) => error.status === 400);
+    await accounts.updateName(current, "Samuel");
+    await assert.rejects(accounts.updateName(current, "Wrong name", "fr"), (error) => error.status === 400);
     assert.equal((await accounts.login(credentials, "test")).language, "en");
     assert.equal((await database.getTeam("team")).members[0].name, "Samuel");
     assert.deepEqual((await database.getTeam("team")).members[0].workingDays, member.workingDays);
-    await accounts.updateName(current, "Samuel", member.id, null);
+    await accounts.updateName(current, "Samuel", null);
     assert.equal((await accounts.login(credentials, "test")).language, null);
     await database.execute("ALTER TABLE users DROP COLUMN language");
     await database.execute("DELETE FROM schema_migrations WHERE version = 3");

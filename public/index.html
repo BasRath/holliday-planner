@@ -12,6 +12,7 @@
     <header class="topbar">
       <a class="brand" href="/" aria-label="Startpagina vakantieplanner"><span class="brand-mark">V</span>vakantieplanner</a>
       <div id="team-header" class="team-header" hidden><span class="team-label">TEAMPLANNER</span><h1 id="team-title"></h1></div>
+      <label id="team-switch-wrap" class="month-picker" hidden><span>Team kiezen</span><select id="team-switch" aria-label="Team kiezen"></select></label>
       <nav id="account-nav" hidden>
         <a id="calendar-link" href="/">Teamkalender</a>
         <a id="profile-link" href="/profile">Mijn profiel</a>
@@ -29,6 +30,10 @@
       <section id="auth" class="panel auth-panel" hidden>
         <h1 id="auth-title">Inloggen</h1>
         <p id="invite-description"></p>
+        <div id="invite-accept" hidden>
+          <button id="accept-invitation" class="button button-primary" type="button">Uitnodiging accepteren</button>
+          <button id="invitation-sign-out" class="button button-quiet" type="button">Uitloggen</button>
+        </div>
         <form id="auth-form" class="stacked-form">
           <label for="username">Gebruikersnaam</label><input id="username" autocomplete="username" required maxlength="40" />
           <label for="password">Wachtwoord</label><input id="password" type="password" autocomplete="current-password" required maxlength="128" />
@@ -82,6 +87,18 @@
           <button class="button button-primary">Profiel opslaan</button>
         </form>
         <h2>Mijn werkschema</h2><div id="profile-schedule"></div>
+        <h2>Kalendergegevens</h2>
+        <p>Gedeelde vakantie, dagregistraties en werkschema zijn zichtbaar in alle teams met gedeelde gegevens. Teamleden kunnen dagregistraties wijzigen; die wijzigingen zijn ook zichtbaar in je andere gedeelde teams.</p>
+        <label for="calendar-sharing">Kalendergegevens voor dit team</label>
+        <select id="calendar-sharing">
+          <option value="shared">Gedeeld met andere teams</option>
+          <option value="individual">Afzonderlijk voor dit team</option>
+        </select>
+        <h2>Teamlidmaatschap</h2>
+        <div class="membership-actions">
+          <button id="leave-team" class="button button-quiet" type="button">Team verlaten</button>
+          <button id="new-team" class="button button-quiet" type="button">Nieuw team aanmaken</button>
+        </div>
       </section>
       <section id="events-page" class="panel events-panel" hidden>
         <div class="events-toolbar">
@@ -143,6 +160,7 @@
               <button id="next-month" class="button button-quiet" type="button" data-calendar-offset="1">Volgende maand</button>
             </div>
           </div>
+          <p id="external-events-error" class="error-message" role="alert" hidden></p>
           <div id="calendar" class="calendar" aria-label="Weken van de teamkalender"></div>
           <div class="calendar-toolbar calendar-toolbar-bottom">
             <div class="calendar-controls" role="group" aria-label="Kalendernavigatie onder">
@@ -161,6 +179,50 @@
         </section>
       </section>
     </main>
+    <dialog id="new-team-dialog" aria-labelledby="new-team-title">
+      <form id="new-team-form" class="stacked-form">
+        <h2 id="new-team-title">Nieuw team aanmaken</h2>
+        <p>Je maakt een nieuw team aan. Je blijft lid van je andere teams. Je gedeelde kalendergegevens zijn zichtbaar voor leden van het nieuwe team.</p>
+        <label for="new-team-name">Naam nieuw team</label>
+        <input id="new-team-name" required maxlength="80" />
+        <p id="new-team-error" class="error-message" role="alert" hidden></p>
+        <div class="day-editor-actions">
+          <button id="new-team-cancel" class="button button-quiet" type="button">Annuleren</button>
+          <button id="new-team-confirm" class="button button-primary" type="submit">Team aanmaken</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="leave-dialog" aria-labelledby="leave-title">
+      <form id="leave-form" class="stacked-form">
+        <h2 id="leave-title">Team verlaten</h2>
+        <p>Je staat op het punt dit team te verlaten:</p>
+        <p><strong id="leave-team-name"></strong></p>
+        <p>Je verliest toegang tot dit team. Je persoonlijke kalendergegevens blijven gekoppeld aan je account. Als jij het laatste teamlid bent, worden het team, de evenementen en uitnodigingen definitief verwijderd.</p>
+        <label class="schedule-toggle"><input id="delete-account" type="checkbox" />Ook mijn account verwijderen</label>
+        <div id="delete-account-fields" hidden>
+          <p>Je account, persoonlijke gegevens en sessies worden definitief verwijderd en je verlaat alle teams. Teams zonder leden worden verwijderd.</p>
+          <label for="delete-password">Huidig wachtwoord</label>
+          <input id="delete-password" type="password" autocomplete="current-password" maxlength="128" />
+        </div>
+        <p id="leave-error" class="error-message" role="alert" hidden></p>
+        <div class="day-editor-actions">
+          <button id="leave-cancel" class="button button-quiet" type="button">Annuleren</button>
+          <button id="leave-confirm" class="button button-primary" type="submit">Definitief verlaten</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="sharing-dialog" aria-labelledby="sharing-title">
+      <form id="sharing-form" class="stacked-form">
+        <h2 id="sharing-title">Kalendergegevens delen</h2>
+        <p>Kies welk team de basis wordt. De gegevens van dat team vervangen de gedeelde gegevens in alle teams die delen. De afzonderlijke gegevens van dit team vervallen definitief.</p>
+        <label for="sharing-base">Team als basis</label><select id="sharing-base" required></select>
+        <p id="sharing-error" class="error-message" role="alert" hidden></p>
+        <div class="day-editor-actions">
+          <button id="sharing-cancel" class="button button-quiet" type="button">Annuleren</button>
+          <button id="sharing-confirm" class="button button-primary" type="submit">Delen bevestigen</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="day-editor" aria-labelledby="day-editor-title">
       <form id="day-form" class="stacked-form">
         <h2 id="day-editor-title">Dag wijzigen</h2>

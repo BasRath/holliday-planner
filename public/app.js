@@ -1,4 +1,5 @@
 import { browserLanguage, translate, localizePage } from "./i18n.js";
+import { getPublicHolidays, memberWorksOnDate } from "./calendar.js";
 
 const defaultLanguage = browserLanguage(navigator.languages?.length ? navigator.languages : [navigator.language]);
 let language = defaultLanguage;
@@ -15,6 +16,7 @@ let automaticEventEndDate = true;
 const errorMessage = document.querySelector("#error-message");
 let currentTeam = null;
 let currentUser = null;
+let currentTeams = [];
 let calendarView = "weeks";
 let registering = false;
 let allowRegistration = false;
@@ -28,11 +30,15 @@ let periodLabels;
 let editingDate = null;
 let editingMemberId = null;
 let editingOtherMember = false;
+let calendarRenderSequence = 0;
 
 function applyLanguage(preference) {
   language = preference ?? defaultLanguage;
   locale = language === "nl" ? "nl-NL" : "en-GB";
   localizePage(language);
+  document.querySelector("#leave-confirm").textContent = t(
+    document.querySelector("#delete-account").checked ? "Account definitief verwijderen" : "Definitief verlaten",
+  );
   dayNames = ["Zondag", "Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag"].map((day) => t(day));
   shortDayNames = ["zo", "ma", "di", "wo", "do", "vr", "za"].map((day) => t(day));
   dayLabels = { working: "", vacation: t("Vakantie"), leave: t("Verlof"), study: t("Studie"), "part-time": t("Parttime") };
@@ -49,6 +55,7 @@ function showStatus(message) {
 
 function showAuth() {
   document.querySelector("#auth").hidden = false;
+  document.querySelector("#invite-accept").hidden = true;
   document.querySelector("#auth-form").hidden = false;
   document.querySelector("#forgot-password-form").hidden = true;
   registering = Boolean(invitationToken);
@@ -59,7 +66,7 @@ function updateAuthForm() {
   document.querySelector("#auth-title").textContent = registering ? t("Account aanmaken") : t("Inloggen");
   document.querySelector("#auth-submit").textContent = registering ? t("Registreren") : t("Inloggen");
   document.querySelector("#auth-toggle").textContent = registering ? t("Ik heb al een account") : t("Account aanmaken");
-  document.querySelector("#auth-toggle").hidden = Boolean(invitationToken) || !allowRegistration;
+  document.querySelector("#auth-toggle").hidden = !invitationToken && !allowRegistration;
   document.querySelector("#forgot-password").hidden = registering || Boolean(invitationToken);
   document.querySelector("#registration-fields").hidden = !registering;
   document.querySelector("#account-name").required = registering;
@@ -77,22 +84,6 @@ function currentMondayDate() {
   const monday = new Date();
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   return localDateString(monday);
-}
-
-function memberWorksOnDate(member, date) {
-  if (!member.isBiweekly) {
-    return member.workingDays.includes(date.getDay());
-  }
-
-  const [year, month, day] = localDateString(date).split("-").map(Number);
-  const [anchorYear, anchorMonth, anchorDay] = member.scheduleAnchorDate.split("-").map(Number);
-  const elapsedDays =
-    (Date.UTC(year, month - 1, day) - Date.UTC(anchorYear, anchorMonth - 1, anchorDay)) /
-    86_400_000;
-  const weeksFromAnchor = Math.floor(elapsedDays / 7);
-  const weekInCycle = ((weeksFromAnchor % 2) + 2) % 2;
-  const workingDays = weekInCycle === 0 ? member.workingDays : member.biweeklyWorkingDays;
-  return workingDays.includes(date.getDay());
 }
 
 function showError(message) {
@@ -122,7 +113,7 @@ async function api(path, options = {}) {
   return body;
 }
 
-function setTeam(team) {
+async function setTeam(team) {
   currentTeam = team;
   document.querySelector("#welcome").hidden = true;
   const profilePage = location.pathname === "/profile";
@@ -133,9 +124,15 @@ function setTeam(team) {
   document.querySelector("#team-header").hidden = false;
   document.querySelector("#share-wrap").hidden = false;
   document.querySelector("#team-title").textContent = team.name;
+  const switcher = document.querySelector("#team-switch");
+  switcher.replaceChildren(...currentTeams.map((item) => new Option(item.name, item.id)));
+  switcher.value = team.id;
+  document.querySelector("#team-switch-wrap").hidden = currentTeams.length < 2;
   const url = new URL(window.location.href);
   url.searchParams.set("team", team.id);
   url.searchParams.delete("invite");
+  url.searchParams.delete("calendarView");
+  url.searchParams.delete("calendarMonth");
   window.history.replaceState({}, "", url);
   document.querySelector("#share-link").value = `${location.origin}/?team=${team.id}`;
   for (const [id, path] of [["calendar-link", "/"], ["profile-link", "/profile"], ["events-link", "/events"]]) {
@@ -145,50 +142,10 @@ function setTeam(team) {
     else link.removeAttribute("aria-current");
   }
   renderTeam();
-}
-
-function getPublicHolidays(year) {
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-  const easter = new Date(Date.UTC(year, month - 1, day));
-  const offset = (days) => {
-    const date = new Date(easter);
-    date.setUTCDate(date.getUTCDate() + days);
-    return date.toISOString().slice(0, 10);
-  };
-  const fixed = (monthNumber, dateNumber) =>
-    `${year}-${String(monthNumber).padStart(2, "0")}-${String(dateNumber).padStart(2, "0")}`;
-  const kingsDayDate = new Date(Date.UTC(year, 3, 27));
-  if (kingsDayDate.getUTCDay() === 0) {
-    kingsDayDate.setUTCDate(26);
+  if (profilePage) {
+    const settings = await api(`/api/teams/${encodeURIComponent(team.id)}/calendar-settings`);
+    document.querySelector("#calendar-sharing").value = settings.mode;
   }
-  const kingsDay = kingsDayDate.toISOString().slice(0, 10);
-
-  return new Map([
-    [fixed(1, 1), "Nieuwjaarsdag"],
-    [offset(-2), "Goede Vrijdag"],
-    [offset(0), "Eerste Paasdag"],
-    [offset(1), "Tweede Paasdag"],
-    [kingsDay, "Koningsdag"],
-    [fixed(5, 5), "Bevrijdingsdag"],
-    [offset(39), "Hemelvaartsdag"],
-    [offset(49), "Eerste Pinksterdag"],
-    [offset(50), "Tweede Pinksterdag"],
-    [fixed(12, 25), "Eerste Kerstdag"],
-    [fixed(12, 26), "Tweede Kerstdag"],
-  ]);
 }
 
 function getDutchPublicHoliday(date) {
@@ -222,7 +179,7 @@ function openDayEditor(member, date) {
   const warning = document.querySelector("#day-warning");
   warning.hidden = !editingOtherMember;
   warning.textContent = editingOtherMember
-    ? t("Let op: je wijzigt de dagindeling van {name}. Overleg deze wijziging met je teamlid.", { name: member.name })
+    ? `${t("Let op: je wijzigt de dagindeling van {name}. Overleg deze wijziging met je teamlid.", { name: member.name })} ${t("Deze wijziging kan ook zichtbaar zijn in andere teams van dit teamlid.")}`
     : "";
   document.querySelector("#day-confirm-label").hidden = !editingOtherMember;
   document.querySelector("#day-confirm").checked = false;
@@ -232,7 +189,52 @@ function openDayEditor(member, date) {
   dayEditor.showModal();
 }
 
+async function loadExternalEvents(sequence, start, end) {
+  const calendar = document.querySelector("#calendar");
+  const errorMessage = document.querySelector("#external-events-error");
+  errorMessage.hidden = true;
+  calendar.setAttribute("aria-busy", "true");
+  try {
+    const teamId = currentTeam.id;
+    const result = await api(`/api/teams/${encodeURIComponent(teamId)}/external-events?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+    if (sequence !== calendarRenderSequence || currentTeam.id !== teamId) return;
+    const members = new Map(currentTeam.members.map((member) => [member.id, member]));
+    for (const { memberId, date, period } of result.days) {
+      const member = members.get(memberId);
+      const cell = calendar.querySelector(`tr[data-member-id="${CSS.escape(memberId)}"] td[data-date="${CSS.escape(date)}"]`);
+      if (!member || !cell || cell.classList.contains("team-event")) continue;
+      const override = getDayOverride(member, date);
+      const hasPartialAbsence = override.status !== "schedule" && override.status !== "working" && override.period !== "full";
+      const button = cell.querySelector("button");
+      cell.dataset.externalEvent = period;
+      cell.title = t("Evenement");
+      cell.classList.remove("day-working");
+      let status;
+      if (hasPartialAbsence) {
+        cell.classList.add("external-event-with-absence");
+        button.textContent = `${dayLabels[override.status]} · ${t("Evenement")}`;
+        status = `${dayLabels[override.status]} (${periodLabels[override.period]}), ${t("Evenement")} (${periodLabels[period]})`;
+      } else {
+        if (period === "full") cell.classList.add("team-event");
+        else cell.classList.add(`external-event-${period}`);
+        button.textContent = t("Evenement");
+        status = `${t("Evenement")}${period === "full" ? "" : ` (${periodLabels[period]})`}`;
+      }
+      button.setAttribute("aria-label", t("Wijzig {name}, {date}: {status}{period}", {
+        name: member.name, date, status, period: "",
+      }));
+    }
+  } catch (error) {
+    if (sequence !== calendarRenderSequence) return;
+    errorMessage.textContent = `${t("Evenementen uit andere teams konden niet worden geladen.")} ${error.message}`;
+    errorMessage.hidden = false;
+  } finally {
+    if (sequence === calendarRenderSequence) calendar.removeAttribute("aria-busy");
+  }
+}
+
 function renderCalendar() {
+  const sequence = ++calendarRenderSequence;
   const [year, month] = monthInput.value.split("-").map(Number);
   if (!year || !month) {
     return;
@@ -346,7 +348,7 @@ function renderCalendar() {
           cell.classList.add(publicHoliday ? "public-holiday" : "team-event");
           cell.textContent = publicHoliday ? t("Feestdag") : t("Evenement");
           cell.title = publicHoliday ?? eventNames.join(", ");
-        } else if (!cell.classList.contains("weekend") && !memberWorksOnDate(member, date)) {
+        } else if (!cell.classList.contains("weekend") && !memberWorksOnDate(member, dateString)) {
           cell.classList.add("non-working-day");
           cell.textContent = t("Parttime");
         }
@@ -392,6 +394,7 @@ function renderCalendar() {
     weekSection.append(table);
     calendar.append(weekSection);
   }
+  loadExternalEvents(sequence, localDateString(weekStart), localDateString(weekEnd));
 }
 
 function renderMember(member) {
@@ -625,18 +628,51 @@ async function refreshTeam() {
   renderTeam();
 }
 
+function createTeam(name) {
+  return api("/api/teams", { method: "POST", body: JSON.stringify({ name }) });
+}
+
 document.querySelector("#create-team-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();
   const name = document.querySelector("#team-name").value;
   try {
-    const team = await api("/api/teams", {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    });
-    setTeam(team);
+    const team = await createTeam(name);
+    currentTeams = (await api("/api/me")).teams;
+    await setTeam(await api(`/api/teams/${team.id}`));
   } catch (error) {
     showError(error.message);
+  }
+});
+
+const newTeamDialog = document.querySelector("#new-team-dialog");
+const newTeamForm = document.querySelector("#new-team-form");
+const newTeamConfirm = document.querySelector("#new-team-confirm");
+const newTeamCancel = document.querySelector("#new-team-cancel");
+const newTeamError = document.querySelector("#new-team-error");
+document.querySelector("#new-team").addEventListener("click", () => {
+  newTeamForm.reset();
+  newTeamError.hidden = true;
+  newTeamDialog.showModal();
+});
+newTeamCancel.addEventListener("click", () => newTeamDialog.close());
+newTeamDialog.addEventListener("cancel", (event) => {
+  if (newTeamConfirm.disabled) event.preventDefault();
+});
+newTeamForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (newTeamConfirm.disabled) return;
+  newTeamConfirm.disabled = true;
+  newTeamCancel.disabled = true;
+  newTeamError.hidden = true;
+  try {
+    const team = await createTeam(document.querySelector("#new-team-name").value);
+    location.href = `/?team=${encodeURIComponent(team.id)}`;
+  } catch (error) {
+    newTeamError.textContent = error.message;
+    newTeamError.hidden = false;
+    newTeamConfirm.disabled = false;
+    newTeamCancel.disabled = false;
   }
 });
 
@@ -684,6 +720,27 @@ function setCalendarMonth(month) {
 function setCalendarView(view) {
   calendarView = view;
   for (const input of viewInputs) input.value = view;
+}
+
+function restoreCalendarRange() {
+  if (location.pathname !== "/") return;
+  const params = new URLSearchParams(location.search);
+  const view = params.get("calendarView");
+  if (view === null) return;
+  if (view === "weeks" || view === "year") {
+    setCalendarView(view);
+    return;
+  }
+  const month = params.get("calendarMonth");
+  if (view === "month" && month) {
+    setCalendarMonth(month);
+    if (monthInput.value === month) {
+      setCalendarView(view);
+      return;
+    }
+    setCalendarMonth(localDateString(new Date()).slice(0, 7));
+  }
+  showError(t("De kalenderweergave of maand is ongeldig."));
 }
 
 setCalendarMonth(localDateString(new Date()).slice(0, 7));
@@ -802,6 +859,117 @@ document.querySelector("#profile-form").addEventListener("submit", async (event)
   } catch (error) { showError(error.message); }
 });
 
+document.querySelector("#team-switch").addEventListener("change", (event) => {
+  const url = new URL(location.href);
+  if (location.pathname === "/") {
+    if (calendarView === "month" && !monthInput.value) {
+      event.target.value = currentTeam.id;
+      showError(t("Kies eerst een geldige kalendermaand."));
+      return;
+    }
+    url.searchParams.set("calendarView", calendarView);
+    if (calendarView === "month") url.searchParams.set("calendarMonth", monthInput.value);
+    else url.searchParams.delete("calendarMonth");
+  }
+  url.searchParams.set("team", event.target.value);
+  location.href = url.href;
+});
+
+const leaveDialog = document.querySelector("#leave-dialog");
+const deleteAccount = document.querySelector("#delete-account");
+const deletePassword = document.querySelector("#delete-password");
+document.querySelector("#leave-team").addEventListener("click", () => {
+  document.querySelector("#leave-error").hidden = true;
+  document.querySelector("#leave-team-name").textContent = currentTeam.name;
+  leaveDialog.showModal();
+});
+document.querySelector("#leave-cancel").addEventListener("click", () => leaveDialog.close());
+leaveDialog.addEventListener("close", () => {
+  deleteAccount.checked = false;
+  deletePassword.value = "";
+  deletePassword.required = false;
+  document.querySelector("#delete-account-fields").hidden = true;
+  document.querySelector("#leave-confirm").textContent = t("Definitief verlaten");
+});
+deleteAccount.addEventListener("change", () => {
+  document.querySelector("#delete-account-fields").hidden = !deleteAccount.checked;
+  deletePassword.required = deleteAccount.checked;
+  document.querySelector("#leave-confirm").textContent = t(deleteAccount.checked ? "Account definitief verwijderen" : "Definitief verlaten");
+});
+document.querySelector("#leave-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.querySelector("#leave-confirm");
+  const error = document.querySelector("#leave-error");
+  error.hidden = true;
+  button.disabled = true;
+  try {
+    if (deleteAccount.checked) {
+      await api("/api/account", { method: "DELETE", body: JSON.stringify({ confirm: true, password: deletePassword.value }) });
+    } else {
+      await api(`/api/teams/${currentTeam.id}/membership`, { method: "DELETE", body: JSON.stringify({ confirm: true }) });
+    }
+    location.href = "/";
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const sharingInput = document.querySelector("#calendar-sharing");
+const sharingDialog = document.querySelector("#sharing-dialog");
+sharingInput.addEventListener("change", async () => {
+  clearError();
+  showStatus("");
+  if (sharingInput.value === "shared") {
+    const base = document.querySelector("#sharing-base");
+    base.replaceChildren(...currentTeams.map((team) => new Option(team.name, team.id)));
+    base.value = currentTeam.id;
+    sharingDialog.dataset.confirmed = "false";
+    document.querySelector("#sharing-error").hidden = true;
+    sharingDialog.showModal();
+    return;
+  }
+  sharingInput.disabled = true;
+  try {
+    await api(`/api/teams/${currentTeam.id}/calendar-settings`, {
+      method: "PATCH", body: JSON.stringify({ mode: "individual" }),
+    });
+    showStatus(t("Kalendergegevens opgeslagen."));
+  } catch (error) {
+    sharingInput.value = "shared";
+    showError(error.message);
+  } finally {
+    sharingInput.disabled = false;
+  }
+});
+sharingDialog.addEventListener("close", () => {
+  if (sharingDialog.dataset.confirmed !== "true") sharingInput.value = "individual";
+});
+document.querySelector("#sharing-cancel").addEventListener("click", () => sharingDialog.close());
+document.querySelector("#sharing-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.querySelector("#sharing-confirm");
+  const error = document.querySelector("#sharing-error");
+  error.hidden = true;
+  button.disabled = true;
+  try {
+    await api(`/api/teams/${currentTeam.id}/calendar-settings`, {
+      method: "PATCH", body: JSON.stringify({ mode: "shared", confirm: true, baseTeamId: document.querySelector("#sharing-base").value }),
+    });
+    sharingDialog.dataset.confirmed = "true";
+    sharingDialog.close();
+    await refreshTeam();
+    showStatus(t("Kalendergegevens opgeslagen."));
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelector("#day-cancel").addEventListener("click", () => dayEditor.close());
 dayStatusInput.addEventListener("change", updateDayPeriodField);
 document.querySelector("#day-confirm").addEventListener("change", () => {
@@ -841,7 +1009,7 @@ document.querySelector("#day-form").addEventListener("submit", async (event) => 
 });
 
 document.querySelector("#auth-toggle").addEventListener("click", () => {
-  if (!allowRegistration) {
+  if (!allowRegistration && !invitationToken) {
     showError(t("Publieke accountregistratie is uitgeschakeld. Gebruik een geldige uitnodiging om een account aan te maken."));
     return;
   }
@@ -913,6 +1081,7 @@ document.querySelector("#auth-form").addEventListener("submit", async (event) =>
       invite: invitationToken,
     }) });
     if (result.teamId) location.href = `/?team=${result.teamId}`;
+    else if (invitationToken) await showInvitation();
     else await loadAccount();
   } catch (error) { showError(error.message); }
 });
@@ -920,6 +1089,50 @@ document.querySelector("#sign-out").addEventListener("click", async () => {
   try { await api("/api/logout", { method: "POST", body: "{}" }); location.href = "/"; }
   catch (error) { showError(error.message); }
 });
+
+document.querySelector("#accept-invitation").addEventListener("click", async () => {
+  clearError();
+  const button = document.querySelector("#accept-invitation");
+  button.disabled = true;
+  try {
+    const result = await api("/api/invitations/accept", { method: "POST", body: JSON.stringify({ token: invitationToken }) });
+    location.href = `/?team=${result.teamId}`;
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#invitation-sign-out").addEventListener("click", async () => {
+  try {
+    await api("/api/logout", { method: "POST", body: "{}" });
+    location.reload();
+  } catch (error) { showError(error.message); }
+});
+
+async function showInvitation() {
+  const invitation = await api(`/api/invitation?token=${encodeURIComponent(invitationToken)}`);
+  const response = await fetch("/api/me");
+  if (response.status === 401) {
+    showAuth();
+    document.querySelector("#account-email").value = invitation.email;
+    document.querySelector("#account-email").readOnly = true;
+    document.querySelector("#invite-description").textContent = t("Word lid van {name}", { name: invitation.teamName });
+    return;
+  }
+  if (!response.ok) throw new Error(t("Je account kon niet worden geladen. Probeer het opnieuw."));
+  const { user } = await response.json();
+  currentUser = user;
+  applyLanguage(user.language);
+  document.querySelector("#auth").hidden = false;
+  document.querySelector("#auth-form").hidden = true;
+  document.querySelector("#auth-toggle").hidden = true;
+  document.querySelector("#forgot-password").hidden = true;
+  document.querySelector("#invite-accept").hidden = false;
+  document.querySelector("#auth-title").textContent = t("Uitnodiging");
+  document.querySelector("#invite-description").textContent =
+    `${t("Word lid van {name}", { name: invitation.teamName })} ${t("Je bent ingelogd als {email}.", { email: user.email })}`;
+}
 
 async function loadAccount() {
   let response;
@@ -932,12 +1145,14 @@ async function loadAccount() {
   if (!response.ok) throw new Error(t("Je account kon niet worden geladen. Probeer het opnieuw."));
   const { user, teams } = await response.json();
   currentUser = user;
+  currentTeams = teams;
   applyLanguage(currentUser.language);
+  restoreCalendarRange();
   document.querySelector("#auth").hidden = true;
   document.querySelector("#account-nav").hidden = false;
   const teamId = new URLSearchParams(location.search).get("team") ?? teams[0]?.id;
   if (teamId) {
-    setTeam(await api(`/api/teams/${encodeURIComponent(teamId)}`));
+    await setTeam(await api(`/api/teams/${encodeURIComponent(teamId)}`));
   } else {
     document.querySelector("#welcome").hidden = false;
   }
@@ -949,11 +1164,7 @@ async function initialize() {
   if (passwordResetToken) {
     document.querySelector("#password-reset").hidden = false;
   } else if (invitationToken) {
-    const invitation = await api(`/api/invitation?token=${encodeURIComponent(invitationToken)}`);
-    showAuth();
-    document.querySelector("#invite-description").textContent = t("Word lid van {name}", { name: invitation.teamName });
-    document.querySelector("#account-email").value = invitation.email;
-    document.querySelector("#account-email").readOnly = true;
+    await showInvitation();
   } else {
     await loadAccount();
   }

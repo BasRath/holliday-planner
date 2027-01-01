@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { newMember, memberInsert } from "./database.js";
+import { newMember, memberInsert, initializeMemberCalendar } from "./database.js";
 
 const scrypt = promisify(scryptCallback);
 export class HttpError extends Error {
@@ -96,7 +96,9 @@ export function createAccounts(database, baseURL) {
       await execute("INSERT INTO users(id, username, email, name, salt, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
         [user.id, username, email, name, salt, hash]);
       if (currentInvitation) {
-        await transaction.execute(memberInsert(currentInvitation.teamId, newMember(user)));
+        const member = newMember(user);
+        await transaction.execute(memberInsert(currentInvitation.teamId, member));
+        await initializeMemberCalendar(transaction, member);
         await execute("UPDATE invitations SET used = 1 WHERE hash = ?", [currentInvitation.hash]);
       }
       return { user, invitation: currentInvitation };
@@ -124,6 +126,22 @@ export function createAccounts(database, baseURL) {
     const token = (request.headers.cookie ?? "").match(/(?:^|;\s*)planner_session=([^;]+)/)?.[1];
     if (token) await database.execute("DELETE FROM sessions WHERE hash = ?", [tokenHash(token)]);
     response.setHeader("set-cookie", "planner_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+  }
+  async function acceptInvitation(token, user) {
+    return database.transaction(async (transaction) => {
+      const execute = (sql, args = []) => transaction.execute({ sql, args });
+      const invitation = await invitationFor(token, execute);
+      if (invitation.email !== user.email) {
+        throw new HttpError("Deze uitnodiging hoort bij een ander e-mailadres.", 403);
+      }
+      const existing = await execute("SELECT id FROM members WHERE team_id = ? AND user_id = ?", [invitation.teamId, user.id]);
+      if (existing.rows.length) throw new HttpError("Je bent al lid van dit team.", 409);
+      const member = newMember(user);
+      await transaction.execute(memberInsert(invitation.teamId, member));
+      await initializeMemberCalendar(transaction, member);
+      await execute("UPDATE invitations SET used = 1 WHERE hash = ?", [invitation.hash]);
+      return invitation.teamId;
+    });
   }
   async function sendEmail(email, subject, message, failureMessage) {
     let response;
@@ -228,17 +246,17 @@ export function createAccounts(database, baseURL) {
     ]);
     return link;
   }
-  async function updateName(user, name, memberId, language = user.language ?? null) {
+  async function updateName(user, name, language = user.language ?? null) {
     const validName = text(name, "Naam");
     if (language !== null && !["en", "nl"].includes(language)) {
       throw new HttpError("Kies Nederlands, Engels of de browsertaal.");
     }
     await database.batch([
       { sql: "UPDATE users SET name = ?, language = ? WHERE id = ?", args: [validName, language, user.id] },
-      { sql: "UPDATE members SET name = ? WHERE id = ? AND user_id = ?", args: [validName, memberId, user.id] },
+      { sql: "UPDATE members SET name = ? WHERE user_id = ?", args: [validName, user.id] },
     ]);
     return language;
   }
-  return { publicUser, sessionUser, setSession, invitationFor, register, login, logout, sendInvitation, bootstrap, updateName,
+  return { publicUser, sessionUser, setSession, invitationFor, acceptInvitation, register, login, logout, sendInvitation, bootstrap, updateName,
     requestPasswordReset, resetPassword };
 }
