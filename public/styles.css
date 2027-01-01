@@ -401,7 +401,8 @@ select:focus {
   margin: 0;
 }
 
-.month-picker input {
+.month-picker input,
+.month-picker select {
   width: auto;
   padding: 7px 8px;
   font-size: 12px;
@@ -726,6 +727,27 @@ select:focus {
 #event-form {
   max-width: 420px;
   margin-bottom: 28px;
+}
+
+.event-date-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.event-date-picker legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.event-date-parts {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  gap: 8px;
 }
 
 #events-list {

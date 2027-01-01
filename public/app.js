@@ -8,11 +8,14 @@ let shortDayNames;
 let locale;
 const monthInput = document.querySelector("#calendar-month");
 const monthInputs = document.querySelectorAll(".calendar-month-input");
+const viewInputs = document.querySelectorAll(".calendar-view-input");
 const eventsYearInput = document.querySelector("#events-year");
+const eventDatePickers = document.querySelectorAll(".event-date-picker");
+let automaticEventEndDate = true;
 const errorMessage = document.querySelector("#error-message");
 let currentTeam = null;
 let currentUser = null;
-let rollingWeeks = true;
+let calendarView = "weeks";
 let registering = false;
 let allowRegistration = false;
 const invitationToken = new URLSearchParams(location.search).get("invite");
@@ -242,13 +245,15 @@ function renderCalendar() {
   const today = localDateString(new Date());
   const firstDate = new Date(year, month - 1, 1);
   const mondayOffset = (firstDate.getDay() + 6) % 7;
-  const weekStart = rollingWeeks
-    ? new Date(`${currentMondayDate()}T00:00:00`)
-    : new Date(year, month - 1, 1 - mondayOffset);
-  const lastDate = new Date(year, month - 1, daysInMonth);
+  const weekStart = calendarView === "month"
+    ? new Date(year, month - 1, 1 - mondayOffset)
+    : new Date(`${currentMondayDate()}T00:00:00`);
+  const lastDate = calendarView === "year"
+    ? new Date(new Date().getFullYear(), 11, 31)
+    : new Date(year, month - 1, daysInMonth);
   const weekEnd = new Date(lastDate);
   weekEnd.setDate(weekEnd.getDate() + ((7 - ((weekEnd.getDay() + 6) % 7) - 1) % 7));
-  if (rollingWeeks) {
+  if (calendarView === "weeks") {
     weekEnd.setTime(weekStart.getTime());
     weekEnd.setDate(weekEnd.getDate() + 41);
   }
@@ -511,21 +516,62 @@ function renderTeam() {
   }
 }
 
+function clearEventDatePicker(picker) {
+  picker.querySelector("[data-date-day]").value = "";
+  picker.querySelector("[data-date-month]").value = "";
+  picker.querySelector("[data-date-value]").value = "";
+}
+
+function renderEventDatePicker(picker, year) {
+  const yearInput = picker.querySelector("[data-date-year]");
+  if (yearInput.value !== year) clearEventDatePicker(picker);
+  yearInput.value = year;
+  const monthInput = picker.querySelector("[data-date-month]");
+  const dayInput = picker.querySelector("[data-date-day]");
+  const month = monthInput.value;
+  const day = dayInput.value;
+  if (monthInput.dataset.locale !== locale) {
+    const months = Array.from({ length: 12 }, (_, index) => new Option(
+      new Date(2024, index, 1).toLocaleDateString(locale, { month: "long" }),
+      String(index + 1),
+    ));
+    monthInput.replaceChildren(new Option(t("Maand"), ""), ...months);
+    monthInput.value = month;
+    monthInput.dataset.locale = locale;
+  }
+  const lastDay = new Date(0);
+  lastDay.setUTCFullYear(Number(year), Number(month), 0);
+  const days = month ? lastDay.getUTCDate() : 31;
+  if (dayInput.options.length !== days + 1 || dayInput.options[0].text !== t("Dag")) {
+    dayInput.replaceChildren(new Option(t("Dag"), ""), ...Array.from(
+      { length: days }, (_, index) => new Option(String(index + 1), String(index + 1)),
+    ));
+    dayInput.value = Number(day) <= days ? day : "";
+  }
+  picker.querySelector("[data-date-value]").value = month && dayInput.value
+    ? `${year}-${month.padStart(2, "0")}-${dayInput.value.padStart(2, "0")}`
+    : "";
+}
+
+function validateEventDates() {
+  const start = document.querySelector("#event-date").value;
+  const end = document.querySelector("#event-end-date").value;
+  document.querySelector("#event-end-date-picker [data-date-day]").setCustomValidity(
+    start && end && end < start ? t("De einddatum mag niet voor de begindatum liggen.") : "",
+  );
+}
+
 function renderEvents() {
   if (!eventsYearInput.checkValidity()) {
     showError(t("Kies een geldig jaar tussen 1 en 9999."));
     return;
   }
   const year = String(Number(eventsYearInput.value)).padStart(4, "0");
-  const dateInput = document.querySelector("#event-date");
-  const endDateInput = document.querySelector("#event-end-date");
-  dateInput.min = `${year}-01-01`;
-  dateInput.max = `${year}-12-31`;
-  if (dateInput.value && !dateInput.value.startsWith(`${year}-`)) {
-    dateInput.value = "";
-    endDateInput.value = "";
+  if (document.querySelector("#event-date-picker [data-date-year]").value !== year) {
+    automaticEventEndDate = true;
   }
-  endDateInput.min = dateInput.value || dateInput.min;
+  for (const picker of eventDatePickers) renderEventDatePicker(picker, year);
+  validateEventDates();
   const events = currentTeam.events.filter((event) => event.date <= `${year}-12-31` && event.endDate >= `${year}-01-01`)
     .sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name, language));
   const list = document.querySelector("#events-list");
@@ -624,7 +670,7 @@ document.querySelector("#holiday-form").addEventListener("submit", async (event)
       }),
     });
     setCalendarMonth(startDate.slice(0, 7));
-    rollingWeeks = false;
+    setCalendarView("month");
     await refreshTeam();
   } catch (error) {
     showError(error.message);
@@ -635,18 +681,39 @@ function setCalendarMonth(month) {
   for (const input of monthInputs) input.value = month;
 }
 
+function setCalendarView(view) {
+  calendarView = view;
+  for (const input of viewInputs) input.value = view;
+}
+
 setCalendarMonth(localDateString(new Date()).slice(0, 7));
 eventsYearInput.value = String(new Date().getFullYear());
 eventsYearInput.addEventListener("change", () => {
   clearError();
   renderEvents();
 });
-document.querySelector("#event-date").addEventListener("input", () => {
-  const start = document.querySelector("#event-date").value;
-  const end = document.querySelector("#event-end-date");
-  end.min = start || document.querySelector("#event-date").min;
-  if (!end.value) end.value = start;
-});
+for (const picker of eventDatePickers) {
+  for (const input of picker.querySelectorAll("select")) {
+    input.addEventListener("change", () => {
+      const year = picker.querySelector("[data-date-year]").value;
+      if (picker.id === "event-end-date-picker") automaticEventEndDate = false;
+      renderEventDatePicker(picker, year);
+      const start = document.querySelector("#event-date").value;
+      const endPicker = document.querySelector("#event-end-date-picker");
+      if (picker.id === "event-date-picker" && automaticEventEndDate) {
+        if (start) {
+          endPicker.querySelector("[data-date-month]").value = picker.querySelector("[data-date-month]").value;
+          renderEventDatePicker(endPicker, year);
+          endPicker.querySelector("[data-date-day]").value = picker.querySelector("[data-date-day]").value;
+        } else {
+          clearEventDatePicker(endPicker);
+        }
+        renderEventDatePicker(endPicker, year);
+      }
+      validateEventDates();
+    });
+  }
+}
 document.querySelector("#event-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();
@@ -661,8 +728,12 @@ document.querySelector("#event-form").addEventListener("submit", async (event) =
     }) });
     await refreshTeam();
     document.querySelector("#event-name").value = "";
-    document.querySelector("#event-date").value = "";
-    document.querySelector("#event-end-date").value = "";
+    automaticEventEndDate = true;
+    for (const picker of eventDatePickers) {
+      clearEventDatePicker(picker);
+      renderEventDatePicker(picker, picker.querySelector("[data-date-year]").value);
+    }
+    validateEventDates();
     showStatus(t("Evenement toegevoegd."));
   } catch (error) {
     showError(error.message);
@@ -673,7 +744,17 @@ document.querySelector("#event-form").addEventListener("submit", async (event) =
 for (const input of monthInputs) {
   input.addEventListener("input", () => {
     setCalendarMonth(input.value);
-    rollingWeeks = false;
+    setCalendarView("month");
+    renderCalendar();
+  });
+}
+for (const input of viewInputs) {
+  input.addEventListener("change", () => {
+    clearError();
+    setCalendarView(input.value);
+    if (calendarView !== "month") {
+      setCalendarMonth(localDateString(new Date()).slice(0, 7));
+    }
     renderCalendar();
   });
 }
@@ -685,7 +766,7 @@ function changeCalendarMonth(offset) {
   }
   clearError();
   setCalendarMonth(localDateString(new Date(year, month - 1 + offset, 1)).slice(0, 7));
-  rollingWeeks = false;
+  setCalendarView("month");
   renderCalendar();
 }
 for (const button of document.querySelectorAll("[data-calendar-offset]")) {
@@ -693,7 +774,7 @@ for (const button of document.querySelectorAll("[data-calendar-offset]")) {
 }
 for (const button of document.querySelectorAll("[data-calendar-current]")) {
   button.addEventListener("click", () => {
-    rollingWeeks = true;
+    setCalendarView("weeks");
     setCalendarMonth(localDateString(new Date()).slice(0, 7));
     renderCalendar();
   });

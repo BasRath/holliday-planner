@@ -90,9 +90,19 @@ Feature: Shared team holiday planner
     Examples:
       | start   | button          | month   | first      | last       |
       | 2026-06 | Volgende maand  | 2026-07 | 2026-06-29 | 2026-08-02 |
-      | 2026-06 | Vorige maand    | 2026-05 | 2026-04-27 | 2026-05-31 |
       | 2026-12 | Volgende maand  | 2027-01 | 2026-12-28 | 2027-01-31 |
-      | 2026-01 | Vorige maand    | 2025-12 | 2025-12-01 | 2026-01-04 |
+
+  Scenario Outline: Use the month picker to navigate backward
+    Given the "Product" team has a member named "Sam"
+    And I open the calendar month "<start>"
+    When I open the calendar month "<month>"
+    Then the calendar month is "<month>" with dates from "<first>" through "<last>"
+    And both calendar month selectors show "<month>"
+
+    Examples:
+      | start   | month   | first      | last       |
+      | 2026-06 | 2026-05 | 2026-04-27 | 2026-05-31 |
+      | 2026-01 | 2025-12 | 2025-12-01 | 2026-01-04 |
 
   Scenario: Default weeks start at the current Monday
     Given the planner date is "2026-06-17T12:00:00"
@@ -107,12 +117,12 @@ Feature: Shared team holiday planner
     When I click calendar navigation "Volgende maand"
     Then the calendar month is "2026-07" with dates from "2026-06-29" through "2026-08-02"
 
-  Scenario: Navigate backward with the keyboard
+  Scenario: Navigate forward with the keyboard
     Given the planner date is "2026-06-17T12:00:00"
     And the "Product" team has a member named "Sam"
     And I click calendar navigation "Volgende maand"
-    When I activate calendar navigation "Vorige maand" with the keyboard
-    Then the calendar month is "2026-06" with dates from "2026-06-01" through "2026-07-05"
+    When I activate calendar navigation "Volgende maand" with the keyboard
+    Then the calendar month is "2026-08" with dates from "2026-07-27" through "2026-09-06"
 
   Scenario: Return to the current week
     Given the planner date is "2026-06-17T12:00:00"
@@ -134,8 +144,8 @@ Feature: Shared team holiday planner
     And I open the calendar month ""
     And I click calendar navigation "Volgende maand"
     And I open the calendar month "2026-06"
-    When I click calendar navigation "Vorige maand"
-    Then the calendar month is "2026-05" with dates from "2026-04-27" through "2026-05-31"
+    When I click calendar navigation "Volgende maand"
+    Then the calendar month is "2026-07" with dates from "2026-06-29" through "2026-08-02"
     And the calendar navigation error is cleared
 
   Scenario Outline: Display navigation above and below the calendar
@@ -175,8 +185,20 @@ Feature: Shared team holiday planner
       | width | button         | month   | first      | last       |
       | 1440  | Volgende maand | 2027-01 | 2026-12-28 | 2027-01-31 |
       | 390   | Volgende maand | 2027-01 | 2026-12-28 | 2027-01-31 |
-      | 1440  | Vorige maand   | 2026-11 | 2026-10-26 | 2026-12-06 |
-      | 390   | Vorige maand   | 2026-11 | 2026-10-26 | 2026-12-06 |
+
+  Scenario Outline: Use the bottom month picker to navigate backward
+    Given the planner date is "2026-06-17T12:00:00"
+    And the "Product" team has a member named "Sam"
+    And I use a calendar viewport of <width> pixels
+    And I select the bottom calendar month "2026-12"
+    When I select the bottom calendar month "2026-11"
+    Then the calendar month is "2026-11" with dates from "2026-10-26" through "2026-12-06"
+    And both calendar month selectors show "2026-11"
+
+    Examples:
+      | width |
+      | 1440  |
+      | 390   |
 
   Scenario Outline: Keep both navigation bars synchronized when switching controls
     Given the planner date is "2026-06-17T12:00:00"
@@ -184,7 +206,7 @@ Feature: Shared team holiday planner
     And I use a calendar viewport of <width> pixels
     And I select the bottom calendar month "2026-12"
     And I click bottom calendar navigation "Volgende maand"
-    When I click calendar navigation "Vorige maand"
+    When I open the calendar month "2026-12"
     Then both calendar month selectors show "2026-12"
 
     Examples:

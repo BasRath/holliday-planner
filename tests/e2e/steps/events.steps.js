@@ -18,13 +18,21 @@ async function selectYear(page, year) {
   await page.getByLabel("Evenementenjaar").press("Tab");
 }
 
+export async function selectEventDate(page, id, date) {
+  const [year, month, day] = date.split("-");
+  const picker = page.locator(`#${id}-picker`);
+  await expect(picker.locator("[data-date-year]")).toHaveValue(year);
+  await picker.locator("[data-date-month]").selectOption(String(Number(month)));
+  await picker.locator("[data-date-day]").selectOption(String(Number(day)));
+}
+
 export async function addEvent(page, name, date, endDate = date) {
   await openEvents(page);
   await selectYear(page, date.slice(0, 4));
   await page.getByLabel("Naam evenement").fill(name);
-  await page.getByLabel("Begindatum evenement").fill(date);
-  if (endDate === date) await expect(page.getByLabel("Einddatum evenement")).toHaveValue(date);
-  await page.getByLabel("Einddatum evenement").fill(endDate);
+  await selectEventDate(page, "event-date", date);
+  if (endDate === date) await expect(page.locator("#event-end-date")).toHaveValue(date);
+  await selectEventDate(page, "event-end-date", endDate);
   await page.getByRole("button", { name: "Evenement toevoegen", exact: true }).click();
   await expect(page.locator(`#events-list li[data-date="${date}"]`).filter({ hasText: name })).toBeVisible();
 }
@@ -42,6 +50,15 @@ When("I select event year {string}", async ({ page }, year) => selectYear(page, 
 When("I add the team event {string} on {string}", async ({ page }, name, date) => addEvent(page, name, date));
 When("I add the team event {string} from {string} through {string}",
   async ({ page }, name, start, end) => addEvent(page, name, start, end));
+When("I create the cross-year team event {string} from {string} through {string} through the API",
+  async ({ page }, name, date, endDate) => {
+    const path = `/api/teams/${new URL(page.url()).searchParams.get("team")}/events`;
+    const response = await page.request.post(path, { data: { name, date, endDate } });
+    expect(response.status()).toBe(201);
+    await page.reload();
+    await openEvents(page);
+    await selectYear(page, date.slice(0, 4));
+  });
 When("I remove the team event {string}", async ({ page }, name) => removeEvent(page, name));
 
 When("I reload the events page", async ({ page }) => {
@@ -145,15 +162,15 @@ Then("non-members cannot add or remove team events", async ({ browser, page, req
 When("event creation fails", async ({ page }) => {
   await page.route("**/api/teams/*/events", (route) => route.abort("connectionrefused"));
   await page.getByLabel("Naam evenement").fill("Onopgeslagen");
-  await page.getByLabel("Begindatum evenement").fill("2026-06-11");
-  await page.getByLabel("Einddatum evenement").fill("2026-06-13");
+  await selectEventDate(page, "event-date", "2026-06-11");
+  await selectEventDate(page, "event-end-date", "2026-06-13");
   await page.getByRole("button", { name: "Evenement toevoegen", exact: true }).click();
 });
 Then("the events page keeps the unsaved event and shows an error", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Geen verbinding met de server.");
   await expect(page.getByLabel("Naam evenement")).toHaveValue("Onopgeslagen");
-  await expect(page.getByLabel("Begindatum evenement")).toHaveValue("2026-06-11");
-  await expect(page.getByLabel("Einddatum evenement")).toHaveValue("2026-06-13");
+  await expect(page.locator("#event-date")).toHaveValue("2026-06-11");
+  await expect(page.locator("#event-end-date")).toHaveValue("2026-06-13");
   await expect(page.locator("#events-list .event-name")).toHaveText(["Teamdag"]);
   await expect(page.getByRole("status", { includeHidden: true })).toBeEmpty();
 });

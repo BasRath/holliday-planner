@@ -23,6 +23,11 @@ Feature: Interface language preferences
     When I add an event through the English events page
     Then event controls, dates and confirmation are in English
 
+  Scenario: Select the year view in English
+    Given a browser with locale "en-US" has a team account
+    When I select the English remainder-of-year view
+    Then the English calendar view controls are synchronized
+
   Scenario Outline: Save a language choice in the profile
     Given a browser with locale "<locale>" has a team account
     When I save profile language "<language>"

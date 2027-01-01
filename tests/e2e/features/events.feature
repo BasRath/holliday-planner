@@ -175,24 +175,24 @@ Feature: Yearly team events
 
   Scenario: Show a cross-year event in its starting year
     Given the "Product" team has a member named "Sam"
-    When I add the team event "Jaarwisseling" from "2026-12-30" through "2027-01-04"
+    When I create the cross-year team event "Jaarwisseling" from "2026-12-30" through "2027-01-04" through the API
     Then the event "Jaarwisseling" lists dates "2026-12-30" and "2027-01-04"
 
   Scenario: Show a cross-year event in its ending year
     Given the "Product" team has a member named "Sam"
-    And I add the team event "Jaarwisseling" from "2026-12-30" through "2027-01-04"
+    And I create the cross-year team event "Jaarwisseling" from "2026-12-30" through "2027-01-04" through the API
     When I select event year "2027"
     Then the event list contains only "Jaarwisseling"
 
   Scenario: Exclude an event from years outside its period
     Given the "Product" team has a member named "Sam"
-    And I add the team event "Jaarwisseling" from "2026-12-30" through "2027-01-04"
+    And I create the cross-year team event "Jaarwisseling" from "2026-12-30" through "2027-01-04" through the API
     When I select event year "2028"
     Then the event list is empty
 
   Scenario: Display a cross-year event without replacing a public holiday
     Given the "Product" team has a member named "Sam"
-    And I add the team event "Jaarwisseling" from "2026-12-30" through "2027-01-04"
+    And I create the cross-year team event "Jaarwisseling" from "2026-12-30" through "2027-01-04" through the API
     When I return to the team calendar
     And I open the calendar month "2027-01"
     Then the event "Jaarwisseling" marks every date from "2026-12-30" through "2027-01-04"

@@ -91,8 +91,24 @@
         <p>Evenementen gelden als vrije dag voor het hele team. Bestaande vakanties en dagregistraties blijven ongewijzigd. Alle teamleden kunnen evenementen toevoegen en verwijderen.</p>
         <form id="event-form" class="stacked-form">
           <label for="event-name">Naam evenement</label><input id="event-name" required maxlength="80" />
-          <label for="event-date">Begindatum evenement</label><input id="event-date" type="date" required />
-          <label for="event-end-date">Einddatum evenement</label><input id="event-end-date" type="date" max="9999-12-31" required />
+          <fieldset id="event-date-picker" class="event-date-picker">
+            <legend>Begindatum evenement</legend>
+            <div class="event-date-parts">
+              <select data-date-day aria-label="Dag" required><option value="">Dag</option></select>
+              <select data-date-month aria-label="Maand" required><option value="">Maand</option></select>
+              <input data-date-year aria-label="Jaar" readonly tabindex="-1" />
+            </div>
+            <input id="event-date" data-date-value type="hidden" />
+          </fieldset>
+          <fieldset id="event-end-date-picker" class="event-date-picker">
+            <legend>Einddatum evenement</legend>
+            <div class="event-date-parts">
+              <select data-date-day aria-label="Dag" required><option value="">Dag</option></select>
+              <select data-date-month aria-label="Maand" required><option value="">Maand</option></select>
+              <input data-date-year aria-label="Jaar" readonly tabindex="-1" />
+            </div>
+            <input id="event-end-date" data-date-value type="hidden" />
+          </fieldset>
           <button id="event-add" class="button button-primary" type="submit">Evenement toevoegen</button>
         </form>
         <h2>Evenementen van het jaar</h2>
@@ -121,8 +137,8 @@
           <div class="calendar-toolbar">
             <h2>Teamkalender</h2>
             <div class="calendar-controls" role="group" aria-label="Kalendernavigatie boven">
+              <label class="month-picker"><span>Weergave</span><select class="calendar-view-input" aria-label="Kalenderweergave"><option value="weeks">Huidige weken</option><option value="month">Maand</option><option value="year">Rest van het jaar</option></select></label>
               <button id="current-weeks" class="button button-quiet" type="button" data-calendar-current>Huidige weken</button>
-              <button id="previous-month" class="button button-quiet" type="button" data-calendar-offset="-1">Vorige maand</button>
               <label class="month-picker"><span>Maand</span><input id="calendar-month" class="calendar-month-input" type="month" aria-label="Kalendermaand" /></label>
               <button id="next-month" class="button button-quiet" type="button" data-calendar-offset="1">Volgende maand</button>
             </div>
@@ -130,8 +146,8 @@
           <div id="calendar" class="calendar" aria-label="Weken van de teamkalender"></div>
           <div class="calendar-toolbar calendar-toolbar-bottom">
             <div class="calendar-controls" role="group" aria-label="Kalendernavigatie onder">
+              <label class="month-picker"><span>Weergave</span><select class="calendar-view-input" aria-label="Kalenderweergave"><option value="weeks">Huidige weken</option><option value="month">Maand</option><option value="year">Rest van het jaar</option></select></label>
               <button class="button button-quiet" type="button" data-calendar-current>Huidige weken</button>
-              <button class="button button-quiet" type="button" data-calendar-offset="-1">Vorige maand</button>
               <label class="month-picker"><span>Maand</span><input id="calendar-month-bottom" class="calendar-month-input" type="month" aria-label="Kalendermaand" /></label>
               <button class="button button-quiet" type="button" data-calendar-offset="1">Volgende maand</button>
             </div>

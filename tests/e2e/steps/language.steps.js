@@ -1,6 +1,7 @@
 import { createBdd } from "playwright-bdd";
 import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { selectEventDate } from "./events.steps.js";
 
 const { Given, When, Then, After } = createBdd();
 let context;
@@ -50,6 +51,23 @@ When("I open the localized April calendar and a day editor", async () => {
   await localizedPage.locator('[data-date="2026-04-27"] .day-button').click();
 });
 
+When("I select the English remainder-of-year view", async () => {
+  await localizedPage.getByRole("combobox", { name: "Calendar view", exact: true }).first().selectOption("year");
+});
+
+Then("the English calendar view controls are synchronized", async () => {
+  await expect(localizedPage.getByRole("button", { name: "Previous month", exact: true })).toHaveCount(0);
+  await expect(localizedPage.getByRole("button", { name: "Next month", exact: true })).toHaveCount(2);
+  await expect(localizedPage.getByLabel("Calendar month", { exact: true })).toHaveCount(2);
+  const selectors = localizedPage.getByRole("combobox", { name: "Calendar view", exact: true });
+  await expect(selectors).toHaveCount(2);
+  await expect(selectors.nth(0)).toHaveValue("year");
+  await expect(selectors.nth(1)).toHaveValue("year");
+  await expect(selectors.first()).toContainText("Remainder of year");
+  await expect(selectors.first()).toContainText("Month");
+  await expect(selectors.first()).toContainText("Current weeks");
+});
+
 Then("calendar navigation, holidays and absence options are in English", async () => {
   await expect(localizedPage.getByRole("button", { name: "Next month", exact: true }).first()).toBeVisible();
   await expect(localizedPage.locator('th[data-date="2026-04-27"]')).toContainText("King's Day");
@@ -63,9 +81,35 @@ When("I add an event through the English events page", async ({ baseURL }) => {
   await localizedPage.goto(`${baseURL}/events?team=${team.id}`);
   await localizedPage.getByLabel("Events year", { exact: true }).fill("2026");
   await localizedPage.getByLabel("Event name", { exact: true }).fill("Company day");
-  await localizedPage.getByLabel("Event start date", { exact: true }).fill("2026-06-10");
-  await localizedPage.getByLabel("Event end date", { exact: true }).fill("2026-06-10");
+  await selectEventDate(localizedPage, "event-date", "2026-06-10");
+  await selectEventDate(localizedPage, "event-end-date", "2026-06-10");
   await localizedPage.getByRole("button", { name: "Add event", exact: true }).click();
+});
+
+When("I choose an event date using English dropdowns and the keyboard", async ({ baseURL }) => {
+  await localizedPage.goto(`${baseURL}/events?team=${team.id}`);
+  await localizedPage.getByLabel("Events year", { exact: true }).fill("2028");
+  await localizedPage.getByLabel("Events year", { exact: true }).press("Tab");
+  const picker = localizedPage.getByRole("group", { name: "Event start date", exact: true });
+  const month = picker.getByRole("combobox", { name: "Month", exact: true });
+  await month.focus();
+  await month.press("f");
+  await month.press("Tab");
+  const day = picker.getByRole("combobox", { name: "Day", exact: true });
+  await day.focus();
+  await day.press("2");
+  await day.press("9");
+  await day.press("Tab");
+});
+
+Then("the English event date controls show the chosen day and month with a fixed year", async () => {
+  const picker = localizedPage.getByRole("group", { name: "Event start date", exact: true });
+  await expect(picker.getByRole("combobox", { name: "Month", exact: true })).toHaveValue("2");
+  await expect(picker.getByRole("combobox", { name: "Month", exact: true }).locator("option:checked")).toHaveText("February");
+  await expect(picker.getByRole("combobox", { name: "Day", exact: true })).toHaveValue("29");
+  await expect(picker.getByLabel("Year", { exact: true })).toHaveValue("2028");
+  await expect(localizedPage.locator("#event-date")).toHaveValue("2028-02-29");
+  await expect(localizedPage.locator("#event-end-date")).toHaveValue("2028-02-29");
 });
 
 Then("event controls, dates and confirmation are in English", async () => {

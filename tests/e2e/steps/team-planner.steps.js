@@ -244,7 +244,8 @@ Then("calendar navigation is displayed above and below the weeks", async ({ page
   const below = page.getByRole("group", { name: "Kalendernavigatie onder", exact: true });
   for (const group of [above, below]) {
     await expect(group.getByLabel("Kalendermaand")).toBeVisible();
-    for (const name of ["Vorige maand", "Volgende maand", "Huidige weken"]) {
+    await expect(group.getByRole("button", { name: "Vorige maand", exact: true })).toHaveCount(0);
+    for (const name of ["Volgende maand", "Huidige weken"]) {
       await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
     }
   }
