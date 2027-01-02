@@ -442,6 +442,8 @@ const publicFiles = new Map([
   ["/calendar.js", ["calendar.js", "text/javascript; charset=utf-8"]],
   ["/i18n.js", ["i18n.js", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
+  ["/favicon.png", ["favicon.png", "image/png"]],
+  ["/favicon.svg", ["favicon.svg", "image/svg+xml"]],
 ]);
 
 const server = createServer(async (request, response) => {
