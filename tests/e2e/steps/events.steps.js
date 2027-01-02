@@ -172,7 +172,7 @@ Then("the events page keeps the unsaved event and shows an error", async ({ page
   await expect(page.locator("#event-date")).toHaveValue("2026-06-11");
   await expect(page.locator("#event-end-date")).toHaveValue("2026-06-13");
   await expect(page.locator("#events-list .event-name")).toHaveText(["Teamdag"]);
-  await expect(page.getByRole("status", { includeHidden: true })).toBeEmpty();
+  await expect(page.locator("#status-message")).toBeEmpty();
 });
 When("event removal fails", async ({ page }) => {
   await page.route("**/api/teams/*/events/*", (route) => route.abort("connectionrefused"));
@@ -181,7 +181,7 @@ When("event removal fails", async ({ page }) => {
 Then("the saved event remains in the list with an error", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Geen verbinding met de server.");
   await expect(page.locator("#events-list .event-name")).toHaveText(["Teamdag"]);
-  await expect(page.getByRole("status", { includeHidden: true })).toBeEmpty();
+  await expect(page.locator("#status-message")).toBeEmpty();
 });
 
 Then("the event {string} lists dates {string} and {string}", async ({ page }, name, start, end) => {

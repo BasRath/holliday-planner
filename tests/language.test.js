@@ -60,3 +60,35 @@ test("account language persists, preserves other profile data and rejects unsupp
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("school region migrates existing accounts and remains account scoped", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "planner-school-region-"));
+  const env = { DATABASE_PATH: join(directory, "planner.db"), PLANNER_DATA_PATH: join(directory, "absent.json") };
+  let database;
+  try {
+    database = await createDatabase(env);
+    let accounts = createAccounts(database, "https://planner.example");
+    const credentials = { username: "sam", email: "sam@example.test", name: "Sam", password: "A-test-password-2026!" };
+    const { user } = await accounts.register(credentials);
+    assert.equal(accounts.publicUser(user).schoolHolidayRegion, "all");
+    await database.execute("ALTER TABLE users DROP COLUMN school_holiday_region");
+    await database.execute("DELETE FROM schema_migrations WHERE version = 5");
+    database.close();
+    database = await createDatabase(env);
+    accounts = createAccounts(database, "https://planner.example");
+    let current = await accounts.login(credentials, "test");
+    assert.equal(current.schoolHolidayRegion, "all");
+    await accounts.updateName(current, "Samuel", "en", "north");
+    current = await accounts.login(credentials, "test");
+    assert.equal(current.schoolHolidayRegion, "north");
+    await accounts.updateName(current, "Samuel", "nl");
+    assert.equal((await accounts.login(credentials, "test")).schoolHolidayRegion, "north");
+    await assert.rejects(accounts.updateName(current, "Changed", "nl", "invalid"), (error) => error.status === 400);
+    const after = await accounts.login(credentials, "test");
+    assert.equal(after.schoolHolidayRegion, "north");
+    assert.equal(after.name, "Samuel");
+  } finally {
+    database?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

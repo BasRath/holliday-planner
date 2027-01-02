@@ -370,6 +370,48 @@ select:focus {
   border-top: 1px solid var(--line);
 }
 
+.school-holidays[open] {
+  width: min(820px, 100%);
+  min-width: 0;
+}
+
+.school-holidays-content {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.school-holidays-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.school-holidays-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.school-holidays-table.multiple-regions {
+  min-width: 560px;
+}
+
+.school-holidays-table th,
+.school-holidays-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.school-holidays-table td {
+  white-space: nowrap;
+}
+
+.events-panel > .school-holidays {
+  margin: 16px 0;
+}
+
 .calendar-panel {
   padding: 0;
   border: 0;

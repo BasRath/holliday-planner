@@ -203,6 +203,13 @@ export async function createDatabase(env = process.env) {
       for (const member of members.rows) await memberCalendar(transaction, member.id);
       await transaction.execute("INSERT INTO schema_migrations(version) VALUES (4)");
     });
+    await database.transaction(async (transaction) => {
+      const applied = await transaction.execute("SELECT version FROM schema_migrations WHERE version = 5");
+      if (applied.rows.length) return;
+      await transaction.execute(`ALTER TABLE users ADD COLUMN school_holiday_region TEXT NOT NULL DEFAULT 'all'
+        CHECK(school_holiday_region IN ('all', 'north', 'central', 'south'))`);
+      await transaction.execute("INSERT INTO schema_migrations(version) VALUES (5)");
+    });
   } catch (error) {
     database.close();
     throw error;

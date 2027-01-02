@@ -793,7 +793,7 @@ When("the email service fails to send an invitation", async ({ page }) => {
 
 Then("the planner shows an invitation delivery error", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("kon niet per e-mail worden verstuurd");
-  await expect(page.getByRole("status", { includeHidden: true })).not.toHaveText("Uitnodiging per e-mail verstuurd.");
+  await expect(page.locator("#status-message")).not.toHaveText("Uitnodiging per e-mail verstuurd.");
 });
 
 Then("the first calendar week starts on this Monday", async ({ page }) => {
@@ -946,6 +946,8 @@ Then("the profile form can be focused with the keyboard", async ({ page }) => {
   await expect(nameInput).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox", { name: "Taal", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "Schoolvakantieregio", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   const saveButton = page.getByRole("button", { name: "Profiel opslaan", exact: true });
   await expect(saveButton).toBeFocused();

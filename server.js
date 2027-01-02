@@ -8,6 +8,7 @@ import { createDatabase, newMember, memberInsert, initializeMemberCalendar } fro
 import { loadEnvironment, registrationSettings } from "./configuration.js";
 import { browserLanguage, translateError } from "./public/i18n.js";
 import { availablePeriods, getPublicHolidays } from "./public/calendar.js";
+import { createSchoolHolidayService } from "./school-holidays.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 loadEnvironment();
@@ -19,6 +20,7 @@ if (process.env.NODE_ENV === "production" && (!process.env.APP_BASE_URL || !base
 }
 const database = await createDatabase();
 const accounts = createAccounts(database, baseURL);
+const schoolHolidays = createSchoolHolidayService();
 if (database.local) {
   const setupTeams = await database.execute("SELECT id, name FROM teams WHERE auth_enabled = 0 OR id = ?",
     [process.env.PLANNER_SETUP_TEAM ?? null]);
@@ -155,6 +157,18 @@ async function handleApi(request, response, url) {
   if (!user) throw new HttpError("Log in om de planner te gebruiken.", 401);
   if (request.method === "GET" && url.pathname === "/api/me") {
     sendJson(response, 200, { user: accounts.publicUser(user), teams: await database.listTeams(user.id) });
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/api/school-holidays") {
+    const from = validDate(url.searchParams.get("from"), "Begindatum");
+    const year = Number(from.slice(0, 4));
+    if (year < 2 || year > 9998) throw new HttpError("Begindatum moet een geldige datum zijn.");
+    try {
+      sendJson(response, 200, await schoolHolidays.get(from));
+    } catch (error) {
+      console.error("School holiday source error:", error);
+      throw new HttpError("Schoolvakanties konden niet worden geladen.", 503);
+    }
     return;
   }
   if (request.method === "POST" && url.pathname === "/api/invitations/accept") {
@@ -312,9 +326,10 @@ async function handleApi(request, response, url) {
   if (request.method === "PATCH" && parts.length === 4 && parts[3] === "profile") {
     const body = await readJson(request);
     const name = requiredText(body.name, "Naam");
-    const language = await accounts.updateName(user, name, body.language);
+    const schoolHolidayRegion = body.schoolHolidayRegion === undefined ? user.schoolHolidayRegion : body.schoolHolidayRegion;
+    const language = await accounts.updateName(user, name, body.language, schoolHolidayRegion);
     ownMember.name = name;
-    sendJson(response, 200, { ...ownMember, language });
+    sendJson(response, 200, { ...ownMember, language, schoolHolidayRegion });
     return;
   }
 

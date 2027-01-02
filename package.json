@@ -10,7 +10,8 @@
     "test:e2e": "bddgen && playwright test"
   },
   "dependencies": {
-    "@libsql/client": "^0.18.0"
+    "@libsql/client": "^0.18.0",
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

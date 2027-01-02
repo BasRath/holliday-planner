@@ -148,7 +148,7 @@ Then("the planner explains the mismatch without consuming the link", async ({ pa
 Then("the planner reports delivery failure and keeps my email input", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("kon niet per e-mail worden verstuurd");
   await expect(page.getByLabel("E-mailadres voor wachtwoordherstel")).toHaveValue(recoveryAccount.email);
-  await expect(page.getByRole("status", { includeHidden: true })).toBeEmpty();
+  await expect(page.locator("#status-message")).toBeEmpty();
 });
 
 When("I request recovery for registered and unknown email addresses", async ({ request }) => {

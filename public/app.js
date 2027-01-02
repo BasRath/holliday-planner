@@ -113,6 +113,100 @@ async function api(path, options = {}) {
   return body;
 }
 
+async function loadSchoolHolidays(panel) {
+  const sequence = Number(panel.dataset.requestSequence ?? 0) + 1;
+  panel.dataset.requestSequence = sequence;
+  const loading = panel.querySelector(".school-holidays-loading");
+  const warning = panel.querySelector(".school-holidays-warning");
+  const errorMessage = panel.querySelector(".school-holidays-error");
+  const retry = panel.querySelector(".school-holidays-retry");
+  const results = panel.querySelector(".school-holidays-results");
+  loading.hidden = false;
+  warning.hidden = true;
+  errorMessage.hidden = true;
+  retry.hidden = true;
+  results.replaceChildren();
+  try {
+    const result = await api(`/api/school-holidays?from=${encodeURIComponent(localDateString(new Date()))}`);
+    if (Number(panel.dataset.requestSequence) !== sequence) return;
+    const preference = location.pathname === "/events" ? "all" : currentUser.schoolHolidayRegion;
+    const holidays = result.holidays.filter((holiday) => preference === "all" || holiday.region === preference);
+    const labels = { north: "Regio Noord", central: "Regio Midden", south: "Regio Zuid" };
+    const regions = preference === "all" ? Object.keys(labels) : [preference];
+    const groups = new Map();
+    for (const holiday of holidays) {
+      const key = `${holiday.schoolYear}:${holiday.name}`;
+      if (!groups.has(key)) groups.set(key, { name: holiday.name, schoolYear: holiday.schoolYear, regions: new Map() });
+      groups.get(key).regions.set(holiday.region, holiday);
+    }
+    if (groups.size) {
+      const scroller = document.createElement("div");
+      scroller.className = "school-holidays-table-wrap";
+      scroller.tabIndex = 0;
+      scroller.setAttribute("role", "region");
+      scroller.setAttribute("aria-label", t("Schoolvakanties"));
+      const table = document.createElement("table");
+      table.className = "school-holidays-table";
+      if (regions.length > 1) table.classList.add("multiple-regions");
+      const head = table.createTHead().insertRow();
+      for (const label of ["Schoolvakantie", ...regions.map((region) => labels[region])]) {
+        const heading = document.createElement("th");
+        heading.scope = "col";
+        heading.textContent = t(label);
+        head.append(heading);
+      }
+      const body = table.createTBody();
+      const formatter = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+      let hasOutsidePeriod = false;
+      for (const group of groups.values()) {
+        const row = body.insertRow();
+        const heading = document.createElement("th");
+        heading.scope = "row";
+        heading.textContent = `${t(group.name)} ${group.schoolYear}`;
+        row.append(heading);
+        for (const region of regions) {
+          const cell = row.insertCell();
+          const holiday = group.regions.get(region);
+          if (holiday) {
+            cell.textContent = formatter.formatRange(new Date(`${holiday.startDate}T00:00:00`),
+              new Date(`${holiday.endDate}T00:00:00`));
+          } else {
+            cell.textContent = "—";
+            cell.setAttribute("aria-label", t("Buiten deze periode"));
+            hasOutsidePeriod = true;
+          }
+        }
+      }
+      scroller.append(table);
+      results.append(scroller);
+      if (hasOutsidePeriod) {
+        const legend = document.createElement("p");
+        legend.textContent = `— = ${t("Buiten deze periode")}`;
+        results.append(legend);
+      }
+    }
+    warning.hidden = result.missingYears.length === 0;
+    if (!holidays.length && !result.missingYears.length) {
+      const message = document.createElement("p");
+      message.textContent = t("Geen schoolvakanties in deze periode.");
+      results.append(message);
+    }
+  } catch (error) {
+    if (Number(panel.dataset.requestSequence) !== sequence) return;
+    results.replaceChildren();
+    errorMessage.textContent = error.message;
+    errorMessage.hidden = false;
+    retry.hidden = false;
+  } finally {
+    if (Number(panel.dataset.requestSequence) === sequence) loading.hidden = true;
+  }
+}
+
+for (const panel of document.querySelectorAll(".school-holidays")) {
+  panel.addEventListener("toggle", () => { if (panel.open) void loadSchoolHolidays(panel); });
+  panel.querySelector(".school-holidays-retry").addEventListener("click", () => { void loadSchoolHolidays(panel); });
+}
+
 async function setTeam(team) {
   currentTeam = team;
   document.querySelector("#welcome").hidden = true;
@@ -509,6 +603,7 @@ function renderTeam() {
     const member = ownMember();
     document.querySelector("#profile-name").value = member.name;
     document.querySelector("#profile-language").value = currentUser.language ?? "auto";
+    document.querySelector("#profile-school-region").value = currentUser.schoolHolidayRegion;
     document.querySelector("#profile-schedule").replaceChildren(renderMember(member));
   } else if (location.pathname === "/events") {
     renderEvents();
@@ -840,8 +935,10 @@ document.querySelector("#profile-form").addEventListener("submit", async (event)
   try {
     const preference = document.querySelector("#profile-language").value;
     const result = await api(`/api/teams/${currentTeam.id}/profile`, { method: "PATCH",
-      body: JSON.stringify({ name: document.querySelector("#profile-name").value, language: preference === "auto" ? null : preference }) });
+      body: JSON.stringify({ name: document.querySelector("#profile-name").value, language: preference === "auto" ? null : preference,
+        schoolHolidayRegion: document.querySelector("#profile-school-region").value }) });
     currentUser.language = result.language;
+    currentUser.schoolHolidayRegion = result.schoolHolidayRegion;
     applyLanguage(currentUser.language);
     await refreshTeam();
     showStatus(t("Profiel opgeslagen."));

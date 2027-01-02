@@ -80,6 +80,14 @@
             <option value="nl">Nederlands</option>
             <option value="en">English</option>
           </select>
+          <label for="profile-school-region">Schoolvakantieregio</label>
+          <select id="profile-school-region">
+            <option value="all">Alle regio's</option>
+            <option value="north">Regio Noord</option>
+            <option value="central">Regio Midden</option>
+            <option value="south">Regio Zuid</option>
+          </select>
+          <p>Deze voorkeur geldt voor de teamkalender. Bij evenementen zie je altijd alle regio's.</p>
           <button class="button button-primary">Profiel opslaan</button>
         </form>
         <h2>Mijn werkschema</h2><div id="profile-schedule"></div>
@@ -102,6 +110,18 @@
           <label class="month-picker"><span>Jaar</span><input id="events-year" type="number" min="1" max="9999" required form="event-form" aria-label="Evenementenjaar" /></label>
         </div>
         <p>Evenementen gelden als vrije dag voor het hele team. Bestaande vakanties en dagregistraties blijven ongewijzigd. Alle teamleden kunnen evenementen toevoegen en verwijderen.</p>
+        <details class="panel action-panel school-holidays">
+          <summary>Schoolvakanties</summary>
+          <div class="school-holidays-content">
+            <p>Schoolvakanties voor de komende 12 maanden in Europees Nederland, alleen ter informatie. Controleer de schoolgids: scholen kunnen afwijken van adviesdata en de meivakantie verlengen.</p>
+            <p><a href="https://www.rijksoverheid.nl/themas/onderwijs/schoolvakanties/overzicht-schoolvakanties-per-schooljaar" target="_blank" rel="noopener noreferrer">Rijksoverheid</a></p>
+            <p class="school-holidays-loading" role="status" hidden>Schoolvakanties laden...</p>
+            <p class="school-holidays-warning" role="status" hidden>Nog niet alle schooljaren zijn gepubliceerd; het overzicht is onvolledig.</p>
+            <p class="school-holidays-error error-message" role="alert" hidden></p>
+            <button class="school-holidays-retry button button-quiet" type="button" hidden>Opnieuw proberen</button>
+            <div class="school-holidays-results"></div>
+          </div>
+        </details>
         <form id="event-form" class="stacked-form">
           <label for="event-name">Naam evenement</label><input id="event-name" required maxlength="80" />
           <fieldset id="event-date-picker" class="event-date-picker">
@@ -144,6 +164,18 @@
               <label for="invite-email">E-mailadres teamlid</label><input id="invite-email" type="email" required />
               <button class="button button-primary">Uitnodiging versturen</button>
             </form>
+          </details>
+          <details class="panel action-panel school-holidays">
+            <summary>Schoolvakanties</summary>
+            <div class="school-holidays-content">
+              <p>Schoolvakanties voor de komende 12 maanden in Europees Nederland, alleen ter informatie. Controleer de schoolgids: scholen kunnen afwijken van adviesdata en de meivakantie verlengen.</p>
+              <p><a href="https://www.rijksoverheid.nl/themas/onderwijs/schoolvakanties/overzicht-schoolvakanties-per-schooljaar" target="_blank" rel="noopener noreferrer">Rijksoverheid</a></p>
+              <p class="school-holidays-loading" role="status" hidden>Schoolvakanties laden...</p>
+              <p class="school-holidays-warning" role="status" hidden>Nog niet alle schooljaren zijn gepubliceerd; het overzicht is onvolledig.</p>
+              <p class="school-holidays-error error-message" role="alert" hidden></p>
+              <button class="school-holidays-retry button button-quiet" type="button" hidden>Opnieuw proberen</button>
+              <div class="school-holidays-results"></div>
+            </div>
           </details>
         </div>
         <section class="panel calendar-panel" aria-label="Beschikbaarheidskalender van het team">

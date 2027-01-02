@@ -39,15 +39,17 @@ async function hashPassword(password) {
 }
 
 export function createAccounts(database, baseURL) {
-  const userColumns = "id, username, email, name, language, salt, password_hash AS passwordHash";
+  const userColumns = "id, username, email, name, language, school_holiday_region AS schoolHolidayRegion, salt, password_hash AS passwordHash";
   function publicUser(user) {
-    return { id: user.id, username: user.username, email: user.email, name: user.name, language: user.language ?? null };
+    return { id: user.id, username: user.username, email: user.email, name: user.name, language: user.language ?? null,
+      schoolHolidayRegion: user.schoolHolidayRegion ?? "all" };
   }
   async function sessionUser(request) {
     const token = (request.headers.cookie ?? "").split(";").map((part) => part.trim())
       .find((part) => part.startsWith("planner_session="))?.slice("planner_session=".length);
     if (!token) return null;
-    const result = await database.execute(`SELECT u.id, u.username, u.email, u.name, u.language, u.salt, u.password_hash AS passwordHash
+    const result = await database.execute(`SELECT u.id, u.username, u.email, u.name, u.language,
+      u.school_holiday_region AS schoolHolidayRegion, u.salt, u.password_hash AS passwordHash
       FROM users u JOIN sessions s ON s.user_id = u.id WHERE s.hash = ? AND s.expires > ?`, [tokenHash(token), Date.now()]);
     return result.rows[0] ?? null;
   }
@@ -246,13 +248,17 @@ export function createAccounts(database, baseURL) {
     ]);
     return link;
   }
-  async function updateName(user, name, language = user.language ?? null) {
+  async function updateName(user, name, language = user.language ?? null, schoolHolidayRegion = user.schoolHolidayRegion ?? "all") {
     const validName = text(name, "Naam");
     if (language !== null && !["en", "nl"].includes(language)) {
       throw new HttpError("Kies Nederlands, Engels of de browsertaal.");
     }
+    if (!["all", "north", "central", "south"].includes(schoolHolidayRegion)) {
+      throw new HttpError("Kies een geldige schoolvakantieregio.");
+    }
     await database.batch([
-      { sql: "UPDATE users SET name = ?, language = ? WHERE id = ?", args: [validName, language, user.id] },
+      { sql: "UPDATE users SET name = ?, language = ?, school_holiday_region = ? WHERE id = ?",
+        args: [validName, language, schoolHolidayRegion, user.id] },
       { sql: "UPDATE members SET name = ? WHERE user_id = ?", args: [validName, user.id] },
     ]);
     return language;
