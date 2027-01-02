@@ -31,6 +31,9 @@ let editingDate = null;
 let editingMemberId = null;
 let editingOtherMember = false;
 let calendarRenderSequence = 0;
+let teamRenderSequence = 0;
+let pageNavigationSequence = 0;
+let pageNavigationPending = false;
 
 function applyLanguage(preference) {
   language = preference ?? defaultLanguage;
@@ -108,7 +111,9 @@ async function api(path, options = {}) {
   }
   const body = await response.json();
   if (!response.ok) {
-    throw new Error(body.error ?? t("Het verzoek is mislukt (status {status}).", { status: response.status }));
+    const error = new Error(body.error ?? t("Het verzoek is mislukt (status {status}).", { status: response.status }));
+    error.status = response.status;
+    throw error;
   }
   return body;
 }
@@ -208,6 +213,7 @@ for (const panel of document.querySelectorAll(".school-holidays")) {
 }
 
 async function setTeam(team) {
+  const sequence = ++teamRenderSequence;
   currentTeam = team;
   document.querySelector("#welcome").hidden = true;
   const profilePage = location.pathname === "/profile";
@@ -236,9 +242,72 @@ async function setTeam(team) {
   renderTeam();
   if (profilePage) {
     const settings = await api(`/api/teams/${encodeURIComponent(team.id)}/calendar-settings`);
-    document.querySelector("#calendar-sharing").value = settings.mode;
+    if (sequence === teamRenderSequence) document.querySelector("#calendar-sharing").value = settings.mode;
   }
 }
+
+async function navigateTeamPage(url, push, focus = push) {
+  const sequence = ++pageNavigationSequence;
+  pageNavigationPending = true;
+  const teamId = url.searchParams.get("team") ?? currentTeam.id;
+  clearError();
+  showStatus("");
+  try {
+    const [account, team] = await Promise.all([
+      api("/api/me"),
+      api(`/api/teams/${encodeURIComponent(teamId)}`),
+    ]);
+    if (sequence !== pageNavigationSequence) return;
+    pageNavigationPending = false;
+    if (push) window.history.pushState({}, "", url);
+    currentUser = account.user;
+    currentTeams = account.teams;
+    if (language !== (currentUser.language ?? defaultLanguage)) applyLanguage(currentUser.language);
+    for (const panel of document.querySelectorAll(".school-holidays[open]")) panel.open = false;
+    const render = setTeam(team);
+    if (focus) {
+      window.scrollTo(0, 0);
+      const main = document.querySelector("main");
+      main.tabIndex = -1;
+      main.focus({ preventScroll: true });
+    }
+    await render;
+  } catch (error) {
+    if (sequence !== pageNavigationSequence) return;
+    pageNavigationPending = false;
+    if (error.status === 401) window.location.assign(url.href);
+    else showError(error.message);
+  }
+}
+
+for (const link of document.querySelectorAll("#calendar-link, #profile-link, #events-link, .brand")) {
+  link.addEventListener("click", (event) => {
+    if (!currentTeam || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const url = new URL(link.href);
+    url.searchParams.set("team", currentTeam.id);
+    event.preventDefault();
+    const sameLocation = url.pathname === location.pathname &&
+      url.searchParams.get("team") === new URLSearchParams(location.search).get("team");
+    const activePath = document.querySelector('#account-nav a[aria-current="page"]')?.pathname;
+    if (sameLocation && activePath === url.pathname) {
+      if (pageNavigationPending) {
+        pageNavigationSequence += 1;
+        pageNavigationPending = false;
+      }
+      return;
+    }
+    void navigateTeamPage(url, !sameLocation, true);
+  });
+}
+
+window.addEventListener("popstate", () => {
+  if (!currentTeam || !["/", "/profile", "/events"].includes(location.pathname)) {
+    window.location.reload();
+    return;
+  }
+  void navigateTeamPage(new URL(location.href), false);
+});
 
 function getDutchPublicHoliday(date) {
   const holiday = getPublicHolidays(Number(date.slice(0, 4))).get(date);
@@ -946,6 +1015,8 @@ document.querySelector("#profile-form").addEventListener("submit", async (event)
 });
 
 document.querySelector("#team-switch").addEventListener("change", (event) => {
+  pageNavigationSequence += 1;
+  pageNavigationPending = false;
   const url = new URL(location.href);
   if (location.pathname === "/") {
     if (calendarView === "month" && !monthInput.value) {
